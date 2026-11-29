@@ -250,7 +250,8 @@ describe("local anonymouse", () => {
     expect(snap.friendIds).toEqual([]);
     expect(snap.rooms.filter((room) => !room.official)).toEqual([]);
     expect(snap.rooms).toHaveLength(OFFICIAL_ROOMS.length);
-    expect(snap.joinedRoomIds).toEqual([]);
+    expect([...snap.joinedRoomIds].sort()).toEqual(OFFICIAL_ROOMS.map((room) => room.id).sort());
+    expect(snap.rooms.every((room) => room.listeners === 1 && room.createdBy === "")).toBe(true);
     expect(snap.threads).toHaveLength(0);
     expect(snap.messages).toHaveLength(0);
     expect(snap.chatters).toHaveLength(0);
@@ -282,6 +283,123 @@ describe("local anonymouse", () => {
     expect(again.ok).toBe(true);
     if (again.ok) expect(again.needsProfile).toBe(false);
     expect(signedOut.getSnapshot().me?.alias).toBe("TapeMouse");
+    expect(signedOut.getSnapshot().joinedRoomIds.filter((id) => id.startsWith("dir_"))).toHaveLength(50);
+    expect(signedOut.getSnapshot().rooms.find((room) => room.id === "dir_01")?.listeners).toBe(1);
+  });
+
+  it("joins a new registration to every official room and leaves the rooms empty", async () => {
+    const storage = memory();
+    const email = "tape@example.com";
+    const { backend } = setup(storage);
+    const created = backend.establishSession(email);
+    expect(created.ok).toBe(true);
+    if (!created.ok) return;
+    expect(created.needsProfile).toBe(true);
+    const pending = backend.getSnapshot();
+    expect(pending.me).toBeNull();
+    expect(pending.joinedRoomIds).toEqual([]);
+    expect(pending.rooms).toHaveLength(50);
+    expect(pending.rooms.every((room) => room.official && room.listeners === 1 && room.createdBy === "")).toBe(true);
+    expect(pending.chatters).toEqual([]);
+    expect(pending.threads).toEqual([]);
+    expect(pending.messages).toEqual([]);
+    expect(JSON.stringify(pending)).not.toContain(email);
+    expect(JSON.stringify(pending)).not.toContain("@");
+
+    expect(backend.completeProfile({ alias: "TapeMouse", bioQuote: "Flat into the print", hashtags: ["markets"] }).ok).toBe(true);
+    const snap = backend.getSnapshot();
+    const officialIds = OFFICIAL_ROOMS.map((room) => room.id);
+    expect(officialIds).toEqual(Array.from({ length: 50 }, (_, index) => `dir_${String(index + 1).padStart(2, "0")}`));
+    expect([...snap.joinedRoomIds].sort()).toEqual([...officialIds].sort());
+    expect(snap.rooms.every((room) => room.listeners === 1)).toBe(true);
+    expect(snap.chatters).toEqual([]);
+    expect(snap.messages).toEqual([]);
+    expect(snap.threads).toEqual([]);
+    expect(snap.friendIds).toEqual([]);
+    expect(snap.incomingTaps).toEqual([]);
+    expect(snap.outgoingTaps).toEqual([]);
+    expect(snap.directory).toEqual([]);
+    const published = JSON.stringify({ me: snap.me, users: snap.users, directory: snap.directory, session: snap.session });
+    expect(published).not.toContain(email);
+    expect(published).not.toContain("@");
+
+    expect(backend.postChatter({ body: "Already in.", roomId: "dir_01" }).ok).toBe(true);
+    expect(backend.leaveRoom("dir_12").ok).toBe(true);
+    expect(backend.leaveRoom("dir_50").ok).toBe(true);
+    expect(backend.getSnapshot().joinedRoomIds).not.toContain("dir_12");
+    expect(backend.getSnapshot().joinedRoomIds).not.toContain("dir_50");
+    expect(backend.getSnapshot().rooms.find((room) => room.id === "dir_12")?.listeners).toBe(0);
+    expect(backend.getSnapshot().chatters.map((chatter) => chatter.body)).toEqual(["Already in."]);
+
+    const peerId = await addPerson(backend, "loom@example.com", "LoomMouse");
+    const loom = backend.getSnapshot();
+    expect(loom.me?.id).toBe(peerId);
+    expect(loom.joinedRoomIds).toContain("dir_12");
+    expect(loom.joinedRoomIds).toContain("dir_50");
+    expect(loom.joinedRoomIds.filter((id) => id.startsWith("dir_"))).toHaveLength(50);
+    expect(loom.rooms.find((room) => room.id === "dir_12")?.listeners).toBe(1);
+    expect(loom.rooms.find((room) => room.id === "dir_01")?.listeners).toBe(2);
+    expect(loom.chatters.filter((chatter) => chatter.authorId === peerId)).toEqual([]);
+    expect(loom.threads).toEqual([]);
+    expect(loom.friendIds).toEqual([]);
+    expect(loom.incomingTaps).toEqual([]);
+    expect(JSON.stringify({ me: loom.me, users: loom.users, directory: loom.directory })).not.toContain("@");
+
+    await signBack(backend);
+    const tape = backend.getSnapshot();
+    expect(tape.joinedRoomIds).not.toContain("dir_12");
+    expect(tape.joinedRoomIds).not.toContain("dir_50");
+    expect(tape.joinedRoomIds).toContain("dir_01");
+    expect(tape.joinedRoomIds.filter((id) => id.startsWith("dir_"))).toHaveLength(48);
+    expect(tape.rooms.find((room) => room.id === "dir_12")?.listeners).toBe(1);
+    expect(tape.rooms.find((room) => room.id === "dir_01")?.listeners).toBe(2);
+    expect(tape.chatters.map((chatter) => chatter.body)).toEqual(["Already in."]);
+
+    const again = setup(storage).backend;
+    expect(again.getSnapshot().me?.alias).toBe("TapeMouse");
+    expect(again.getSnapshot().joinedRoomIds).not.toContain("dir_12");
+    expect(again.getSnapshot().joinedRoomIds).not.toContain("dir_50");
+    expect(again.getSnapshot().joinedRoomIds.filter((id) => id.startsWith("dir_"))).toHaveLength(48);
+    expect(again.getSnapshot().chatters.map((chatter) => chatter.body)).toEqual(["Already in."]);
+    expect(again.getSnapshot().threads).toEqual([]);
+    expect(again.getSnapshot().friendIds).toEqual([]);
+    expect(again.getSnapshot().incomingTaps).toEqual([]);
+    expect(JSON.stringify(again.getSnapshot())).not.toContain(email);
+    expect(JSON.stringify(again.getSnapshot())).not.toContain("loom@example.com");
+  });
+
+  it("does not join an already-saved session to official rooms on load or sign-in", async () => {
+    const storage = memory();
+    const { backend } = await signIn(storage);
+    const meId = backend.getSnapshot().me!.id;
+    const raw = JSON.parse(storage.getItem(STORAGE_KEY)!) as {
+      memberships: { userId: string; roomId: string; joinedAt: number }[];
+      sessionUserId: string | null;
+    };
+    raw.memberships = raw.memberships.filter((membership) => !membership.roomId.startsWith("dir_"));
+    expect(raw.sessionUserId).toBe(meId);
+    storage.setItem(STORAGE_KEY, JSON.stringify(raw));
+
+    const restored = setup(storage).backend;
+    const snap = restored.getSnapshot();
+    expect(snap.me?.id).toBe(meId);
+    expect(snap.session?.userId).toBe(meId);
+    expect(snap.joinedRoomIds.filter((id) => id.startsWith("dir_"))).toEqual([]);
+    expect(snap.rooms.every((room) => !room.official || room.listeners === 0)).toBe(true);
+    expect(snap.chatters.filter((chatter) => chatter.roomId.startsWith("dir_"))).toEqual([]);
+    expect(snap.threads).toEqual([]);
+    expect(snap.messages).toEqual([]);
+    expect(snap.friendIds).toEqual([]);
+
+    restored.signOut();
+    const signed = restored.establishSession(HOME);
+    expect(signed.ok).toBe(true);
+    if (!signed.ok) return;
+    expect(signed.needsProfile).toBe(false);
+    expect(restored.getSnapshot().joinedRoomIds.filter((id) => id.startsWith("dir_"))).toEqual([]);
+    expect(restored.getSnapshot().rooms.every((room) => !room.official || room.listeners === 0)).toBe(true);
+    expect(restored.getSnapshot().me?.alias).toBe("TapeMouse");
+    expect(JSON.stringify(restored.getSnapshot())).not.toContain(HOME);
   });
 
   it("keeps a stuffed email off public profile payloads", async () => {
@@ -922,7 +1040,7 @@ describe("local anonymouse", () => {
     expect(snap.rooms.filter((room) => !room.official).map((room) => room.id).sort()).toEqual([roomId, "room_custom_open"].sort());
     expect(snap.rooms.filter((room) => room.official)).toHaveLength(OFFICIAL_ROOMS.length);
     expect(snap.joinedRoomIds).toEqual(expect.arrayContaining([roomId, "room_custom_open"]));
-    for (const id of OFFICIAL_ROOMS.map((room) => room.id)) expect(snap.joinedRoomIds).not.toContain(id);
+    for (const id of OFFICIAL_ROOMS.map((room) => room.id)) expect(snap.joinedRoomIds).toContain(id);
     for (const id of RETIRED_ROOM_IDS) {
       expect(snap.rooms.some((room) => room.id === id)).toBe(false);
       expect(snap.joinedRoomIds).not.toContain(id);
@@ -1066,12 +1184,15 @@ describe("local anonymouse", () => {
     expect(snap.rooms.filter((room) => room.official)).toHaveLength(OFFICIAL_ROOMS.length);
     expect(snap.rooms.find((room) => room.id === "dir_01")?.blurb).toBe("Kept edit.");
     expect(snap.rooms.find((room) => room.id === "dir_50")?.name).toBe("Out Of Office Forever");
-    expect(snap.rooms.find((room) => room.id === "dir_50")?.listeners).toBe(0);
+    expect(snap.rooms.find((room) => room.id === "dir_50")?.listeners).toBe(2);
+    expect(snap.rooms.find((room) => room.id === "dir_01")?.listeners).toBe(2);
     expect(snap.friendIds).toEqual([friendId]);
     expect(snap.messages.some((message) => message.body === "Stay with me.")).toBe(true);
     expect(snap.threads.some((thread) => thread.id === threadId)).toBe(true);
     expect(snap.chatters.filter((chatter) => chatter.roomId.startsWith("dir_"))).toEqual([]);
-    expect(snap.joinedRoomIds.filter((id) => id.startsWith("dir_"))).toEqual([]);
+    expect(snap.joinedRoomIds.filter((id) => id.startsWith("dir_")).sort()).toEqual(
+      OFFICIAL_ROOMS.map((room) => room.id).sort(),
+    );
     expect(snap.incomingTaps).toEqual([]);
     const published = JSON.stringify({ me: snap.me, users: snap.users, directory: snap.directory });
     expect(published).not.toContain("loom@example.com");
@@ -1189,7 +1310,7 @@ describe("local anonymouse", () => {
     ]);
     expect(searchRooms(rooms, "hamptons").map((room) => room.name)).toEqual(["The Second-Home Syndrome"]);
     expect(rooms.find((room) => room.name === "The Street Sweeper")?.category).toBe("Redundancy & Layoffs");
-    expect(rooms.find((room) => room.name === "The Street Sweeper")?.listeners).toBe(0);
+    expect(rooms.find((room) => room.name === "The Street Sweeper")?.listeners).toBe(1);
     expect(backend.createRoom({ name: "The Street Sweeper", blurb: "Taken.", hashtags: ["layoffs"] }).ok).toBe(false);
     const created = backend.createRoom({ name: "Side Desk", blurb: "Still mine.", hashtags: ["quiet"] });
     expect(created.ok).toBe(true);
