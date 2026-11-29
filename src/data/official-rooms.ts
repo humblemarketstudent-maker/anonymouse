@@ -1,5 +1,7 @@
 /**
- * Official directory. These rooms are empty: no members, no lines, no bots.
+ * Official directory records. No lines and no bots are stored here.
+ * Membership is not stored here: a new on-device session joins these ids,
+ * and loading a saved session does not.
  * Ids stay out of RETIRED_ROOM_IDS so stripRetiredStock does not delete them.
  * Load inserts any id that is missing and leaves rooms already on the device alone.
  */

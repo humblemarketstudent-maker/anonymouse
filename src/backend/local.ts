@@ -21,7 +21,7 @@ import {
   type ThreadSummary,
 } from "@/backend/types";
 import { emailSignInError, normalizeEmail } from "@/backend/email";
-import { isOfficialRoomId, officialRoomRecords } from "@/data/official-rooms";
+import { OFFICIAL_ROOMS, isOfficialRoomId, officialRoomRecords } from "@/data/official-rooms";
 import { RETIRED_BLAST_LINES, RETIRED_ROOM_IDS, RETIRED_SEAT_THREADS, RETIRED_USER_IDS } from "@/data/retired-stock";
 import { coerceAvatar, parseAvatar, type MouseAvatar } from "@/lib/avatar";
 import { contactViolation } from "@/lib/contact";
@@ -168,6 +168,7 @@ export interface LocalBackend extends Backend {
    * Create or restore the on-device account after a code has already been checked.
    * The email stays on `Account.contact` for this device and is not copied onto the public snapshot.
    * Pass `operator` to set the boolean role. Omit it to leave an existing flag unchanged.
+   * A new account joins the official rooms. An account already saved on this device is not rejoined.
    */
   establishSession(contact: string, options?: { operator?: boolean }): Result<{ needsProfile: boolean }>;
 }
@@ -383,7 +384,10 @@ function stripRetiredStock(target: State) {
   target.tapDays = target.tapDays.filter((day) => !bot(day.userId));
 }
 
-/** Insert official rooms that this device does not already have. Does not rewrite rooms that are here. */
+/**
+ * Insert official rooms that this device does not already have.
+ * Does not rewrite rooms that are here, and does not add memberships.
+ */
 function mergeOfficialRooms(target: State, createdAt: number) {
   const present = new Set(target.rooms.map((room) => room.id));
   for (const room of officialRoomRecords(createdAt)) {
@@ -1154,9 +1158,20 @@ export function createLocalBackend(options: LocalOptions = {}): LocalBackend {
     };
     state.accounts.push(account);
     state.sessionUserId = account.userId;
+    joinOfficialRooms(account.userId);
     pendingOtp = null;
     emit();
     return { ok: true, needsProfile: true };
+  }
+
+  /** Membership only. No lines, bots, friends, taps, or threads. */
+  function joinOfficialRooms(userId: string) {
+    const joinedAt = now();
+    const present = new Set(state.rooms.map((room) => room.id));
+    for (const room of OFFICIAL_ROOMS) {
+      if (!present.has(room.id) || isMember(userId, room.id)) continue;
+      state.memberships.push({ userId, roomId: room.id, joinedAt });
+    }
   }
 
   const api: LocalBackend = {
