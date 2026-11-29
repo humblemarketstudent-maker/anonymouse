@@ -31,3 +31,7 @@ services:
         value: https://anonymouse.lol,https://www.anonymouse.lol,https://anonymouse-eafk.onrender.com
       - key: ALLOW_DEMO_OTP
         value: "false"
+      # Comma-separated sign-in addresses. Set in the dashboard. Do not commit an address.
+      # verify-otp returns operator true or false. The token does not include the address.
+      - key: ADMIN_EMAILS
+        sync: false

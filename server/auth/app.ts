@@ -75,6 +75,10 @@ function digits(value: unknown): string {
   return value.replace(/\D/g, "").slice(0, 12);
 }
 
+function isOperator(config: AuthConfig, email: string): boolean {
+  return config.adminEmails.includes(email);
+}
+
 function allowedOrigin(requestOrigin: string, config: AuthConfig): string {
   if (!requestOrigin) return "";
   return config.corsOrigins.includes(requestOrigin) ? requestOrigin : "";
@@ -160,7 +164,7 @@ export function createApp(deps: AuthDeps) {
         return;
       }
       const session = signSession(config.sessionSecret, now(), config.tokenTtlMs);
-      send(res, 200, { ok: true, token: session.token, expiresAt: session.expiresAt }, origin);
+      send(res, 200, { ok: true, token: session.token, expiresAt: session.expiresAt, operator: isOperator(config, contact) }, origin);
       return;
     }
     if (code === DEMO_OTP) {
@@ -180,7 +184,7 @@ export function createApp(deps: AuthDeps) {
       return;
     }
     const session = signSession(config.sessionSecret, now(), config.tokenTtlMs);
-    send(res, 200, { ok: true, token: session.token, expiresAt: session.expiresAt }, origin);
+    send(res, 200, { ok: true, token: session.token, expiresAt: session.expiresAt, operator: isOperator(config, contact) }, origin);
   }
 
   return async function handle(req: IncomingMessage, res: ServerResponse) {

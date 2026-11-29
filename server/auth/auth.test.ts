@@ -152,6 +152,8 @@ describe("auth API", () => {
       expect(verifySession(SESSION, body.token, clock + 5 * 60 * 1000)).toBe(false);
       const payload = JSON.parse(Buffer.from(body.token.split(".")[0] ?? "", "base64url").toString("utf8")) as Record<string, unknown>;
       expect(payload).toEqual({ v: 1, iat: clock, exp: clock + 5 * 60 * 1000 });
+      expect(Object.keys(payload).sort()).toEqual(["exp", "iat", "v"]);
+      expect(body).toMatchObject({ operator: false });
       expect(JSON.stringify(payload)).not.toContain("@");
       expect(text).not.toContain(EMAIL);
       expect(text).not.toContain("@");
@@ -326,6 +328,58 @@ describe("auth API", () => {
       expect(response.status).toBe(503);
     } finally {
       await close(unsigned.server);
+    }
+  });
+
+  it("sets operator from ADMIN_EMAILS without putting the address in the token or the body", async () => {
+    const clock = 1_700_000_000_000;
+    const listed = productionEnv({ ADMIN_EMAILS: " other@example.com , Floor@Example.com , not-an-email " });
+    const calls: TwilioCall[] = [];
+    const live = await boot(listed, twilioFetch(calls), () => clock);
+    try {
+      const yes = await post(live.base, "/api/auth/verify-otp", { contact: "Floor@Example.com", code: GOOD_CODE });
+      const yesText = await yes.text();
+      const yesBody = JSON.parse(yesText) as { ok: boolean; token: string; operator: boolean; expiresAt: number };
+      expect(yes.status).toBe(200);
+      expect(yesBody.operator).toBe(true);
+      expect(yesBody.expiresAt).toBe(clock + 5 * 60 * 1000);
+      const yesPayload = JSON.parse(Buffer.from(yesBody.token.split(".")[0] ?? "", "base64url").toString("utf8")) as Record<string, unknown>;
+      expect(Object.keys(yesPayload).sort()).toEqual(["exp", "iat", "v"]);
+      expect(yesPayload).toEqual({ v: 1, iat: clock, exp: clock + 5 * 60 * 1000 });
+      expect(yesText).not.toContain(EMAIL);
+      expect(yesText).not.toContain("@");
+      expect(yesText).not.toContain("other@example.com");
+
+      const no = await post(live.base, "/api/auth/verify-otp", { contact: "guest@example.com", code: GOOD_CODE });
+      const noText = await no.text();
+      const noBody = JSON.parse(noText) as { operator: boolean; token: string };
+      expect(no.status).toBe(200);
+      expect(noBody.operator).toBe(false);
+      const noPayload = JSON.parse(Buffer.from(noBody.token.split(".")[0] ?? "", "base64url").toString("utf8")) as Record<string, unknown>;
+      expect(Object.keys(noPayload).sort()).toEqual(["exp", "iat", "v"]);
+      expect(noText).not.toContain("guest@example.com");
+      expect(noText).not.toContain("@");
+    } finally {
+      await close(live.server);
+    }
+
+    const demo = await boot(
+      productionEnv({ NODE_ENV: "development", ALLOW_DEMO_OTP: "true", ADMIN_EMAILS: "Floor@Example.com" }),
+      twilioFetch([]),
+      () => clock,
+    );
+    try {
+      const verified = await post(demo.base, "/api/auth/verify-otp", { contact: EMAIL, code: DEMO_OTP });
+      const text = await verified.text();
+      const body = JSON.parse(text) as { ok: boolean; operator: boolean; token: string };
+      expect(body.ok).toBe(true);
+      expect(body.operator).toBe(true);
+      const payload = JSON.parse(Buffer.from(body.token.split(".")[0] ?? "", "base64url").toString("utf8")) as Record<string, unknown>;
+      expect(Object.keys(payload).sort()).toEqual(["exp", "iat", "v"]);
+      expect(text).not.toContain(EMAIL);
+      expect(text).not.toContain("@");
+    } finally {
+      await close(demo.server);
     }
   });
 });

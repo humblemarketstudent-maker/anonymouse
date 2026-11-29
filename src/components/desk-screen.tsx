@@ -81,7 +81,11 @@ function DeskList({ scope }: { scope: Scope }) {
   const roomRows = useMemo(() => {
     if (scope !== "joined") return [];
     const source = rooms.filter((room) => joinedRoomIds.includes(room.id));
-    return source.filter((room) => !term || room.name.toLowerCase().includes(term) || room.hashtags.some((tag) => tag.includes(term)));
+    return source.filter((room) => {
+      if (!term) return true;
+      const category = room.category?.toLowerCase() ?? "";
+      return room.name.toLowerCase().includes(term) || category.includes(term) || room.hashtags.some((tag) => tag.includes(term));
+    });
   }, [rooms, joinedRoomIds, scope, term]);
 
   const people = useMemo(() => {

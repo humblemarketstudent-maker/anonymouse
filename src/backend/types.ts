@@ -49,10 +49,14 @@ export interface Room {
   id: string;
   name: string;
   blurb: string;
+  /** Category subtitle. Official directory rooms set this. */
+  category?: string;
   hashtags: string[];
   createdBy: string;
   createdAt: number;
   listeners: number;
+  /** Directory room. Empty until someone joins. */
+  official?: boolean;
 }
 
 export interface HashtagCount {
@@ -151,7 +155,11 @@ export interface ProfileInput {
 }
 
 export interface Snapshot {
-  session: { userId: string; method: "email" } | null;
+  /**
+   * On-device session. `operator` is a boolean role from email verification.
+   * The sign-in email is not a field on this object, on `me`, or on `users`.
+   */
+  session: { userId: string; method: "email"; operator: boolean } | null;
   me: PublicUser | null;
   users: PublicUser[];
   directory: PublicUser[];
@@ -188,6 +196,8 @@ export interface Backend {
   updateProfile(input: ProfileInput): Result;
   signOut(): void;
   createRoom(input: { name: string; blurb: string; hashtags: string[] }): Result<{ roomId: string }>;
+  /** Operator-only edit for an official directory room. */
+  updateRoom(input: { roomId: string; name: string; category: string; blurb: string; hashtags: string[] }): Result;
   joinRoom(roomId: string): Result;
   leaveRoom(roomId: string): Result;
   postChatter(input: {

@@ -2,6 +2,7 @@ export interface SearchableRoom {
   name: string;
   blurb: string;
   hashtags: string[];
+  category?: string;
 }
 
 /**
@@ -19,6 +20,7 @@ export function searchRooms<T extends SearchableRoom>(rooms: T[], query: string)
   const scored = rooms.flatMap((room) => {
     const name = room.name.toLowerCase();
     const blurb = room.blurb.toLowerCase();
+    const category = (room.category ?? "").toLowerCase();
     const tags = room.hashtags.map((tag) => tag.toLowerCase());
     if (tagMode) {
       const exact = tags.some((tag) => tag === term);
@@ -26,7 +28,7 @@ export function searchRooms<T extends SearchableRoom>(rooms: T[], query: string)
       if (!exact && !partial) return [];
       return [{ room, score: exact ? 0 : 1 }];
     }
-    const hay = `${name} ${blurb} ${tags.join(" ")}`;
+    const hay = `${name} ${blurb} ${category} ${tags.join(" ")}`;
     if (!words.every((word) => hay.includes(word))) return [];
     let score = 5;
     if (name === term) score = 0;

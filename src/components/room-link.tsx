@@ -43,6 +43,7 @@ export function RoomLink({ room, trailing }: { room: Room; trailing?: ReactNode 
             <h2 className="truncate text-[15px] font-semibold">{room.name}</h2>
             {joined ? <span className="shrink-0 text-[10px] font-medium tracking-[0.14em] text-primary uppercase">Joined</span> : null}
           </div>
+          {room.category ? <p className="mt-0.5 text-xs font-medium text-foreground/70">{room.category}</p> : null}
           {room.blurb ? <p className="mt-1 line-clamp-2 text-sm text-muted-foreground">{room.blurb}</p> : null}
           <Hashtags tags={room.hashtags} className="mt-1.5" />
           <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1">

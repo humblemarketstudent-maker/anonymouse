@@ -162,4 +162,31 @@ describe("hybrid auth adapter", () => {
       expect(result.error).not.toContain("@");
     }
   });
+
+  it("stores operator only when the auth API sends a boolean true", async () => {
+    const email = "harbour@example.com";
+    const granted = createHybridBackend("http://auth.test", {
+      ...quiet(memory()),
+      fetchImpl: async () => jsonResponse(200, { ok: true, token: "aaaaaaaa.bbbbbbbb", expiresAt: 1, operator: true }),
+    });
+    expect((await granted.requestOtp({ contact: email })).ok).toBe(true);
+    expect((await granted.verifyOtp("482913")).ok).toBe(true);
+    expect(granted.getSnapshot().session?.operator).toBe(true);
+    expect(JSON.stringify(granted.getSnapshot().session)).not.toContain("@");
+    expect(publishedProfiles(granted)).not.toContain(email);
+    expect(publishedProfiles(granted)).not.toContain("@");
+
+    const leaked = createHybridBackend("http://auth.test", {
+      ...quiet(memory()),
+      fetchImpl: async () => jsonResponse(200, { ok: true, token: "aaaaaaaa.bbbbbbbb", expiresAt: 1, operator: email }),
+    });
+    expect((await leaked.requestOtp({ contact: email })).ok).toBe(true);
+    expect((await leaked.verifyOtp("482913")).ok).toBe(true);
+    const snap = leaked.getSnapshot();
+    expect(snap.session?.operator).toBe(false);
+    expect(JSON.stringify(snap.session)).not.toContain("@");
+    expect(JSON.stringify(snap.session)).not.toContain("harbour");
+    expect(publishedProfiles(leaked)).not.toContain(email);
+    expect(publishedProfiles(leaked)).not.toContain("@");
+  });
 });
