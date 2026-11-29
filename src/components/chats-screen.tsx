@@ -55,7 +55,7 @@ function ChatsBrowse() {
         <div className="flex items-start justify-between gap-3">
           <div>
             <h1 className="text-lg font-semibold tracking-tight">Chats</h1>
-            <p className="text-sm text-muted-foreground">Rooms by name or hashtag. No fixed list of desks.</p>
+            <p className="text-sm text-muted-foreground">Search a name or a hashtag.</p>
           </div>
           <Button asChild size="sm">
             <Link to={createTag ? `/chats/new?tag=${encodeURIComponent(createTag)}` : "/chats/new"}>New room</Link>

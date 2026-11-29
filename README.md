@@ -2,7 +2,7 @@
 
 Anonymous rooms and private messages. No profile photos, no follower counts, no real names. An alias, a quote, freeform hashtags, group rooms, and direct lines.
 
-This preview runs entirely in the browser. Sign-in, rooms, friends, taps, and messages are stored in `localStorage`. A timer posts new room lines, the occasional blast, and incoming Match taps. No Firebase, Supabase, or email provider is required for that preview.
+This preview runs entirely in the browser. Sign-in, rooms, friends, taps, and messages are stored in `localStorage`. Chats includes an official directory of empty rooms. No Firebase, Supabase, or email provider is required for the local preview.
 
 An optional auth API in `server/auth` can email a real code through Twilio Verify. Rooms, Match, MSG, friends, taps, and profile completion stay on the local backend either way. Leave `VITE_AUTH_API_BASE` unset and the preview code stays `000000`.
 
@@ -50,17 +50,19 @@ Example: `tape@example.com`, then `000000`. `Tape@Example.com` restores the same
 
 The email is kept on this device so a refresh can restore the session. It is never shown on a profile, in a room, or in a message, and it is never copied onto `PublicUser`, `me`, `users`, or the directory. With the auth API unset, this preview does not send an email.
 
+`ADMIN_EMAILS` is optional and read only by the auth service. It is a comma-separated list of sign-in addresses. After a code is approved, `verify-otp` adds `operator: true` or `operator: false`. The HMAC token is still only `{ v, iat, exp }` and does not include the address. The browser stores that boolean on the on-device session. It is not copied onto a public profile. An operator can edit the official rooms on this device. Set the variable on the auth service in the Render dashboard. Do not prefix it with `VITE_` and do not commit an address. Rooms, Match, MSG, and friends stay on the device either way.
+
 After the code:
 
 - **Alias** — the only public name
 - **Quote** — one line about you
 - **Hashtags** — optional, freeform (interest, city, craft, role). Pick from the most-used tags or add your own
 
-A few aliases are already friends, and three rooms are already joined. MSG starts empty. A chat shows up there when you message someone, accept a tap, or choose Keep. Leftover demo threads from an older build are dropped on the next visit unless you replied, kept the chat, or accepted the match. You do not need to clear site data.
+Chats opens on the official directory. Those rooms are empty until someone joins. Nothing is pre-joined. MSG starts empty. A chat shows up there when you message someone, accept a tap, or choose Keep. Leftover demo threads from an older build are dropped on the next visit unless you replied, kept the chat, or accepted the match. You do not need to clear site data.
 
 ## Tabs
 
-- **Chats** — search rooms by words or by hashtag, browse the most-used tags, and create a room. Each room shows its name, description, how many users are in it, and a five-bar heat radar (messages in the last 24 hours). Open a room and the conversation sits beside the list.
+- **Chats** — the official directory, plus any room you create. Search by words or by hashtag. Each room shows its name, category, description, how many users are in it, and a five-bar heat radar (messages in the last 24 hours). Open a room and the conversation sits beside the list.
 - **Match** — 20 random aliases at a time (alias, quote, hashtags). Type a hashtag, with or without `#`, and the list shows aliases who use it. Refresh draws another set with that tag, or a new random set when the field is empty. Tap asks for a private chat. Twenty taps per local day, shown at the top and again above Refresh. A pending bar counts down for one hour. If they have not accepted by then, the tap drops and that alias stays out of the next shuffles. In this preview, mocks occasionally tap you, and you accept or decline those yourself. A decline or an ended match also stays out of the next passes.
 - **My Rooms** — rooms you joined or created. Open one and you land in the conversation: incoming lines on the left, yours on the right, newest at the bottom. Room details still list the people and their latest line. A name opens their profile. Leave any time.
 - **MSG** — direct messages you started and Match chats you accepted. Rooms are not listed here, and the inbox is not pre-filled. Check people and blast one note; the checks stay on after the send. Keep a chat to leave it on the list. Messages still disappear after 3 days, including in a kept chat. A chat you did not keep leaves MSG once it has been quiet for 3 days. End chat still closes the thread. Burn still wipes it. Match threads can also be ended, which keeps that alias out of Match for a while.
@@ -121,6 +123,7 @@ Go-live still needs all of the following, after you confirm:
 
 - the existing Twilio Verify service with the email channel enabled (no new paid product, and no From phone number to buy)
 - `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_VERIFY_SERVICE_SID`, and `AUTH_SESSION_SECRET` set on the Render service (none of these belong in Vite or in git)
+- `ADMIN_EMAILS` on that same auth service when an operator should edit the official rooms. Leave it unset and every approved code returns `operator: false`. It is a comma-separated list of sign-in addresses, server only, and it must not be committed.
 - `ALLOW_DEMO_OTP=false`
 - a static-site rebuild with `VITE_AUTH_API_BASE` set to the auth service origin
 - a deploy of that rebuild, and of the auth service, only when you ask for it

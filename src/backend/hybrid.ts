@@ -49,10 +49,18 @@ async function postJson(
   return { ok: true, payload };
 }
 
+/** Only a boolean true is a role. A string here would be an address, so it is ignored. */
+function readOperator(payload: unknown): boolean {
+  if (!payload || typeof payload !== "object" || !("operator" in payload)) return false;
+  return payload.operator === true;
+}
+
 /**
  * Local rooms and messages, with email OTP checked by the auth API.
  * A successful check opens the same on-device session as the mock backend.
- * The HMAC token is discarded here. This adapter does not accept 000000 by itself.
+ * `operator: true` on that response is stored as a boolean on the session.
+ * Any other value is not a role. The HMAC token is discarded here.
+ * This adapter does not accept 000000 by itself.
  */
 export function createHybridBackend(apiBase: string, options: HybridOptions = {}): Backend {
   const local = createLocalBackend(options);
@@ -88,7 +96,7 @@ export function createHybridBackend(apiBase: string, options: HybridOptions = {}
     if (typeof token !== "string" || !TOKEN.test(token)) {
       return { ok: false, error: "Sign-in could not be confirmed. Request a new code." };
     }
-    const session: Result<{ needsProfile: boolean }> = local.establishSession(contact);
+    const session: Result<{ needsProfile: boolean }> = local.establishSession(contact, { operator: readOperator(result.payload) });
     if (session.ok) pending = null;
     return session;
   };

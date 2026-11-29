@@ -178,7 +178,7 @@ export function MeScreen() {
           <DialogHeader>
             <DialogTitle>Reset this device?</DialogTitle>
             <DialogDescription>
-              Clears the session, profile, rooms, friends, taps, and conversations stored on this device.
+              Clears your session, profile, rooms you created, friends, taps, and conversations on this device. The official directory stays.
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>

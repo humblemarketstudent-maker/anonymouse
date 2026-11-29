@@ -15,11 +15,13 @@ import {
   type NewsLink,
   type PublicUser,
   type Result,
+  type Room,
   type Snapshot,
   type ThreadOrigin,
   type ThreadSummary,
 } from "@/backend/types";
 import { emailSignInError, normalizeEmail } from "@/backend/email";
+import { isOfficialRoomId, officialRoomRecords } from "@/data/official-rooms";
 import { RETIRED_BLAST_LINES, RETIRED_ROOM_IDS, RETIRED_SEAT_THREADS, RETIRED_USER_IDS } from "@/data/retired-stock";
 import { coerceAvatar, parseAvatar, type MouseAvatar } from "@/lib/avatar";
 import { contactViolation } from "@/lib/contact";
@@ -44,6 +46,8 @@ interface Account {
   contact: string | null;
   profile: PublicUser | null;
   seated: boolean;
+  /** Boolean role from email verification. Never an address. */
+  operator?: boolean;
 }
 
 interface ThreadRec {
@@ -76,10 +80,12 @@ interface RoomRec {
   id: string;
   name: string;
   blurb: string;
+  category?: string;
   hashtags: string[];
   createdBy: string;
   createdAt: number;
   listeners: number;
+  official?: boolean;
 }
 
 interface Membership {
@@ -161,8 +167,9 @@ export interface LocalBackend extends Backend {
   /**
    * Create or restore the on-device account after a code has already been checked.
    * The email stays on `Account.contact` for this device and is not copied onto the public snapshot.
+   * Pass `operator` to set the boolean role. Omit it to leave an existing flag unchanged.
    */
-  establishSession(contact: string): Result<{ needsProfile: boolean }>;
+  establishSession(contact: string, options?: { operator?: boolean }): Result<{ needsProfile: boolean }>;
 }
 
 function memoryKv(): Kv {
@@ -376,6 +383,15 @@ function stripRetiredStock(target: State) {
   target.tapDays = target.tapDays.filter((day) => !bot(day.userId));
 }
 
+/** Insert official rooms that this device does not already have. Does not rewrite rooms that are here. */
+function mergeOfficialRooms(target: State, createdAt: number) {
+  const present = new Set(target.rooms.map((room) => room.id));
+  for (const room of officialRoomRecords(createdAt)) {
+    if (present.has(room.id)) continue;
+    target.rooms.push(room);
+  }
+}
+
 function validNews(news: NewsLink | undefined): news is NewsLink {
   if (!news) return false;
   return (
@@ -420,7 +436,11 @@ export function createLocalBackend(options: LocalOptions = {}): LocalBackend {
 
   function load(): State {
     const raw = storage.getItem(STORAGE_KEY);
-    if (!raw) return emptyState();
+    if (!raw) {
+      const next = emptyState();
+      mergeOfficialRooms(next, now());
+      return next;
+    }
     try {
       const parsed = JSON.parse(raw) as Persisted;
       if (parsed.version !== 2 || !Array.isArray(parsed.accounts) || !Array.isArray(parsed.rooms)) {
@@ -466,13 +486,16 @@ export function createLocalBackend(options: LocalOptions = {}): LocalBackend {
         shift(next, delta);
       }
       stripRetiredStock(next);
+      mergeOfficialRooms(next, now());
       if (next.sessionUserId && !next.accounts.some((account) => account.userId === next.sessionUserId)) {
         next.sessionUserId = null;
       }
       omitUnsolicited(next);
       return next;
     } catch {
-      return emptyState();
+      const next = emptyState();
+      mergeOfficialRooms(next, now());
+      return next;
     }
   }
 
@@ -725,14 +748,36 @@ export function createLocalBackend(options: LocalOptions = {}): LocalBackend {
           }))
           .sort((a, b) => a.expiresAt - b.expiresAt)
       : [];
+    const officialListeners = new Map<string, number>();
+    for (const membership of state.memberships) {
+      if (!isOfficialRoomId(membership.roomId)) continue;
+      officialListeners.set(membership.roomId, (officialListeners.get(membership.roomId) ?? 0) + 1);
+    }
+    const rooms = state.rooms
+      .map((room) => {
+        const official = isOfficialRoomId(room.id);
+        const next: Room = {
+          id: room.id,
+          name: room.name,
+          blurb: room.blurb,
+          hashtags: room.hashtags,
+          createdBy: room.createdBy,
+          createdAt: room.createdAt,
+          listeners: official ? (officialListeners.get(room.id) ?? 0) : room.listeners,
+        };
+        if (room.category) next.category = room.category;
+        if (official) next.official = true;
+        return next;
+      })
+      .sort((a, b) => b.listeners - a.listeners || a.name.localeCompare(b.name));
     return {
-      session: account ? { userId: account.userId, method: "email" } : null,
+      session: account ? { userId: account.userId, method: "email", operator: account.operator === true } : null,
       me: profile,
       users,
       directory,
       blockedUsers,
       friendIds,
-      rooms: [...state.rooms].sort((a, b) => b.listeners - a.listeners || a.name.localeCompare(b.name)),
+      rooms,
       joinedRoomIds,
       topHashtags: topHashtags(),
       chatters,
@@ -1087,13 +1132,14 @@ export function createLocalBackend(options: LocalOptions = {}): LocalBackend {
     };
   }
 
-  function openSession(contact: string): Result<{ needsProfile: boolean }> {
+  function openSession(contact: string, operator?: boolean): Result<{ needsProfile: boolean }> {
     const normalized = normalizeEmail(contact);
     if (!normalized) {
       return { ok: false, error: emailSignInError(contact) };
     }
     const existing = state.accounts.find((account) => account.contact === normalized);
     if (existing) {
+      if (typeof operator === "boolean") existing.operator = operator;
       state.sessionUserId = existing.userId;
       pendingOtp = null;
       emit();
@@ -1104,6 +1150,7 @@ export function createLocalBackend(options: LocalOptions = {}): LocalBackend {
       contact: normalized,
       profile: null,
       seated: false,
+      operator: operator === true,
     };
     state.accounts.push(account);
     state.sessionUserId = account.userId;
@@ -1151,8 +1198,8 @@ export function createLocalBackend(options: LocalOptions = {}): LocalBackend {
       if (digits !== DEMO_OTP) return { ok: false, error: "That code isn't valid." };
       return openSession(pendingOtp);
     },
-    establishSession(contact) {
-      return openSession(contact);
+    establishSession(contact, options) {
+      return openSession(contact, options?.operator);
     },
     completeProfile(input) {
       const account = sessionAccount();
@@ -1222,6 +1269,36 @@ export function createLocalBackend(options: LocalOptions = {}): LocalBackend {
       state.memberships.push({ userId: profile.id, roomId: room.id, joinedAt: now() });
       emit();
       return { ok: true, roomId: room.id };
+    },
+    updateRoom(input) {
+      const account = sessionAccount();
+      const profile = me();
+      if (!profile || !account?.operator) return { ok: false, error: "You can't edit this room." };
+      const room = roomById(input.roomId);
+      if (!room || !isOfficialRoomId(room.id)) return { ok: false, error: "You can't edit this room." };
+      const name = cleanRoomName(input.name);
+      if (name.length < 2 || name.length > 64) return { ok: false, error: "Name the room in 2–64 characters." };
+      if (!/^[A-Za-z0-9][A-Za-z0-9 '&+.-]*$/.test(name)) {
+        return { ok: false, error: "Use letters, numbers, and simple punctuation." };
+      }
+      if (state.rooms.some((item) => item.id !== room.id && item.name.toLowerCase() === name.toLowerCase())) {
+        return { ok: false, error: "A room already has that name." };
+      }
+      const category = cleanRoomName(input.category);
+      if (category.length > 80) return { ok: false, error: "Keep the category to 80 characters." };
+      if (category && !/^[A-Za-z0-9][A-Za-z0-9 '&+,./-]*$/.test(category)) {
+        return { ok: false, error: "Use letters, numbers, and simple punctuation." };
+      }
+      const blurb = cleanText(input.blurb);
+      if (blurb.length > 400) return { ok: false, error: "Keep the description to 400 characters." };
+      const tags = collectHashtags(input.hashtags, { min: 1, max: 5 });
+      if (tags.error) return { ok: false, error: tags.error };
+      room.name = name;
+      room.category = category || undefined;
+      room.blurb = blurb;
+      room.hashtags = tags.tags;
+      emit();
+      return { ok: true };
     },
     joinRoom(roomId) {
       const profile = me();
@@ -1613,6 +1690,7 @@ export function createLocalBackend(options: LocalOptions = {}): LocalBackend {
     },
     resetFloor() {
       state = emptyState();
+      mergeOfficialRooms(state, now());
       flashes = [];
       announcement = "";
       pendingOtp = null;

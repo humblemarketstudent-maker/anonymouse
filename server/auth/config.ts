@@ -1,3 +1,5 @@
+import { normalizeEmail } from "../../src/backend/email.ts";
+
 export const DEFAULT_CORS_ORIGINS = [
   "https://anonymouse.lol",
   "https://www.anonymouse.lol",
@@ -20,6 +22,8 @@ export interface AuthConfig {
   allowDemoOtp: boolean;
   maxBodyBytes: number;
   tokenTtlMs: number;
+  /** Normalized sign-in addresses allowed to administer official rooms. Server only. */
+  adminEmails: readonly string[];
 }
 
 function num(value: string | undefined, fallback: number): number {
@@ -31,6 +35,15 @@ function num(value: string | undefined, fallback: number): number {
 function flag(value: string | undefined): boolean {
   if (value == null || value === "") return false;
   return value === "1" || value.toLowerCase() === "true" || value.toLowerCase() === "yes";
+}
+
+function adminEmailsFrom(env: NodeJS.ProcessEnv): string[] {
+  const seen = new Set<string>();
+  for (const part of (env.ADMIN_EMAILS ?? "").split(",")) {
+    const email = normalizeEmail(part);
+    if (email) seen.add(email);
+  }
+  return [...seen];
 }
 
 function originsFrom(env: NodeJS.ProcessEnv): string[] {
@@ -61,6 +74,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AuthConfig {
     allowDemoOtp: flag(env.ALLOW_DEMO_OTP),
     maxBodyBytes: num(env.AUTH_MAX_BODY_BYTES, 4096),
     tokenTtlMs: 5 * 60 * 1000,
+    adminEmails: adminEmailsFrom(env),
   };
 }
 
