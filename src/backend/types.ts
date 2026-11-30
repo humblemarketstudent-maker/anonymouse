@@ -158,6 +158,7 @@ export interface Snapshot {
   /**
    * On-device session. `operator` is a boolean role from email verification.
    * The sign-in email is not a field on this object, on `me`, or on `users`.
+   * The You page reads it from `Backend.ownContact()`, which is not part of this snapshot.
    */
   session: { userId: string; method: "email"; operator: boolean } | null;
   me: PublicUser | null;
@@ -190,6 +191,12 @@ export type Result<T extends object = object> =
 export interface Backend {
   subscribe(listener: () => void): () => void;
   getSnapshot(): Snapshot;
+  /**
+   * Sign-in email for the account on this device.
+   * Not copied onto the snapshot, `me`, `users`, the directory, or any public profile.
+   * Null when this device has no session or no usable address.
+   */
+  ownContact(): string | null;
   requestOtp(input: { contact: string }): Promise<Result>;
   verifyOtp(code: string): Promise<Result<{ needsProfile: boolean }>>;
   completeProfile(input: ProfileInput): Result;

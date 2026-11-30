@@ -463,6 +463,96 @@ describe("local anonymouse", () => {
     expect(kept?.contact).toBe(email);
   });
 
+  it("shows the owner's email only through the private contact read", async () => {
+    expect(setup().backend.ownContact()).toBeNull();
+
+    const storage = memory();
+    const { backend } = await signIn(storage);
+    expect(backend.ownContact()).toBe(HOME);
+    const snap = backend.getSnapshot();
+    const published = JSON.stringify({
+      me: snap.me,
+      users: snap.users,
+      directory: snap.directory,
+      blockedUsers: snap.blockedUsers,
+      session: snap.session,
+      rooms: snap.rooms,
+      chatters: snap.chatters,
+      threads: snap.threads,
+      messages: snap.messages,
+      notifications: snap.notifications,
+      friendIds: snap.friendIds,
+      matchPeerIds: snap.matchPeerIds,
+      incomingTaps: snap.incomingTaps,
+      outgoingTaps: snap.outgoingTaps,
+    });
+    expect(published).not.toContain(HOME);
+    expect(JSON.stringify(snap)).not.toContain(HOME);
+    expect(JSON.stringify(snap.me)).not.toContain("@");
+    expect(JSON.stringify(snap.session)).not.toContain("@");
+    expect(snap.session).toEqual({ userId: snap.me?.id, method: "email", operator: false });
+    for (const user of [snap.me, ...snap.users, ...snap.directory, ...snap.blockedUsers]) {
+      if (!user) continue;
+      expect(user).not.toHaveProperty("email");
+      expect(user).not.toHaveProperty("contact");
+    }
+    expect(snap.session).not.toHaveProperty("email");
+    expect(snap.session).not.toHaveProperty("contact");
+
+    const peer = "loom@example.com";
+    await addPerson(backend, peer, "LoomMouse");
+    expect(backend.ownContact()).toBe(peer);
+    expect(backend.ownContact()).not.toBe(HOME);
+    expect(JSON.stringify(backend.getSnapshot())).not.toContain(peer);
+    expect(JSON.stringify(backend.getSnapshot())).not.toContain(HOME);
+    expect(JSON.stringify(backend.getSnapshot().me)).not.toContain("@");
+    expect(JSON.stringify(backend.getSnapshot().directory)).not.toContain(HOME);
+    expect(JSON.stringify(backend.getSnapshot().users)).not.toContain(HOME);
+
+    await signBack(backend);
+    expect(backend.ownContact()).toBe(HOME);
+    expect(backend.debug().contacts.sort()).toEqual([HOME, peer].sort());
+    expect(JSON.stringify(backend.getSnapshot())).not.toContain(HOME);
+    expect(JSON.stringify(backend.getSnapshot())).not.toContain(peer);
+
+    const saved = backend.updateProfile({
+      alias: "NightMouse",
+      bioQuote: "A new line",
+      hashtags: ["markets"],
+      ...({ email: "other@example.com", contact: peer } as Record<string, unknown>),
+    });
+    expect(saved.ok).toBe(true);
+    expect(backend.getSnapshot().me?.alias).toBe("NightMouse");
+    expect(backend.getSnapshot().me?.bioQuote).toBe("A new line");
+    expect(backend.ownContact()).toBe(HOME);
+    expect(JSON.stringify(backend.getSnapshot())).not.toContain("other@example.com");
+    expect(JSON.stringify(backend.getSnapshot())).not.toContain(HOME);
+    expect(backend.debug().contacts).toContain(HOME);
+    expect(backend.debug().contacts).not.toContain("other@example.com");
+
+    backend.signOut();
+    expect(backend.ownContact()).toBeNull();
+    expect(backend.getSnapshot().session).toBeNull();
+    expect(JSON.stringify(backend.getSnapshot())).not.toContain(HOME);
+
+    const raw = JSON.parse(storage.getItem(STORAGE_KEY) ?? "{}") as {
+      accounts: Array<{ contact: string | null }>;
+    };
+    const account = raw.accounts.find((item) => item.contact === HOME);
+    expect(account).toBeTruthy();
+    if (!account) return;
+    for (const broken of ["not-an-email", "   ", "+12125550148", ""]) {
+      account.contact = broken;
+      storage.setItem(STORAGE_KEY, JSON.stringify(raw));
+      const reloaded = setup(storage).backend;
+      expect(reloaded.ownContact(), broken).toBeNull();
+      const hidden = JSON.stringify(reloaded.getSnapshot());
+      expect(hidden).not.toContain(HOME);
+      expect(hidden).not.toContain("other@example.com");
+      if (broken.trim()) expect(hidden).not.toContain(broken.trim());
+    }
+  });
+
   it("searches rooms by words and hashtags, and keeps a created room", async () => {
     const { backend } = await signIn();
     expect(backend.getSnapshot().rooms.filter((room) => !room.official)).toEqual([]);

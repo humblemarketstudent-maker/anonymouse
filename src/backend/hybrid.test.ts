@@ -243,4 +243,27 @@ describe("hybrid auth adapter", () => {
     expect(publishedProfiles(again)).not.toContain(email);
     expect(JSON.stringify(again.getSnapshot().me)).not.toContain("@");
   });
+
+  it("reads the owner's email on this device without publishing it", async () => {
+    const email = "harbour@example.com";
+    const backend = createHybridBackend("http://auth.test/", { ...quiet(memory()), fetchImpl: apiFetch(false).fetchImpl });
+    expect(backend.ownContact()).toBeNull();
+    expect((await backend.requestOtp({ contact: `  ${email} ` })).ok).toBe(true);
+    const verified = await backend.verifyOtp("482913");
+    expect(verified.ok).toBe(true);
+    if (!verified.ok) return;
+    expect(backend.ownContact()).toBe(email);
+    expect(backend.completeProfile({ alias: "Harbour", bioQuote: "Quiet on the ferry", hashtags: ["harbour"] }).ok).toBe(true);
+    expect(backend.ownContact()).toBe(email);
+    const snap = backend.getSnapshot();
+    expect(publishedProfiles(backend)).not.toContain(email);
+    expect(JSON.stringify(snap)).not.toContain(email);
+    expect(JSON.stringify(snap.me)).not.toContain("@");
+    expect(JSON.stringify(snap.session)).not.toContain("@");
+    expect(snap.me).not.toHaveProperty("email");
+    expect(snap.session).not.toHaveProperty("email");
+    backend.signOut();
+    expect(backend.ownContact()).toBeNull();
+    expect(JSON.stringify(backend.getSnapshot())).not.toContain(email);
+  });
 });
