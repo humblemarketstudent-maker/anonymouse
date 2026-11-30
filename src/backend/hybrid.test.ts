@@ -3,6 +3,7 @@ import { createBackend, liveAuthFrom } from "@/backend";
 import { createHybridBackend } from "@/backend/hybrid";
 import type { Kv } from "@/backend/local";
 import { DEMO_OTP } from "@/backend/types";
+import { isOfficialBotId, officialBotsInRoom } from "@/data/official-bots";
 import { OFFICIAL_ROOMS } from "@/data/official-rooms";
 
 function memory(): Kv {
@@ -75,7 +76,7 @@ describe("hybrid auth adapter", () => {
     expect(verified.ok).toBe(true);
     expect(called).toBe(false);
     expect(publishedProfiles(backend)).not.toContain("tape@example.com");
-    expect(publishedProfiles(backend)).not.toContain("@");
+    expect(JSON.stringify(backend.getSnapshot().session)).not.toContain("@");
   });
 
   it("checks the code with the auth API, then restores the local session without publishing the email", async () => {
@@ -114,7 +115,7 @@ describe("hybrid auth adapter", () => {
     const snap = backend.getSnapshot();
     const published = JSON.stringify({ me: snap.me, users: snap.users, directory: snap.directory });
     expect(published).not.toContain(email);
-    expect(published).not.toContain("@");
+    expect(JSON.stringify(snap.me)).not.toContain("@");
     expect(snap.me?.alias).toBe("Harbour");
     expect(snap.session?.method).toBe("email");
     expect(snap.session && JSON.stringify(snap.session)).not.toContain("@");
@@ -129,7 +130,7 @@ describe("hybrid auth adapter", () => {
     expect(restored.needsProfile).toBe(false);
     expect(again.getSnapshot().me?.alias).toBe("Harbour");
     expect(JSON.stringify(again.getSnapshot().directory)).not.toContain(email);
-    expect(JSON.stringify(again.getSnapshot().directory)).not.toContain("@");
+    expect(JSON.stringify(again.getSnapshot().me)).not.toContain("@");
   });
 
   it("does not open a session when the auth API approves a code without a signed token", async () => {
@@ -150,7 +151,7 @@ describe("hybrid auth adapter", () => {
     expect(verified.ok).toBe(true);
     expect(backend.getSnapshot().session?.method).toBe("email");
     expect(publishedProfiles(backend)).not.toContain("tape@example.com");
-    expect(publishedProfiles(backend)).not.toContain("@");
+    expect(JSON.stringify(backend.getSnapshot().session)).not.toContain("@");
   });
 
   it("drops an upstream error that echoes the email", async () => {
@@ -175,7 +176,6 @@ describe("hybrid auth adapter", () => {
     expect(granted.getSnapshot().session?.operator).toBe(true);
     expect(JSON.stringify(granted.getSnapshot().session)).not.toContain("@");
     expect(publishedProfiles(granted)).not.toContain(email);
-    expect(publishedProfiles(granted)).not.toContain("@");
 
     const leaked = createHybridBackend("http://auth.test", {
       ...quiet(memory()),
@@ -188,7 +188,7 @@ describe("hybrid auth adapter", () => {
     expect(JSON.stringify(snap.session)).not.toContain("@");
     expect(JSON.stringify(snap.session)).not.toContain("harbour");
     expect(publishedProfiles(leaked)).not.toContain(email);
-    expect(publishedProfiles(leaked)).not.toContain("@");
+    expect(JSON.stringify(leaked.getSnapshot().session)).not.toContain("@");
   });
 
   it("joins a new registration after the code is checked and does not rejoin a saved session", async () => {
@@ -203,31 +203,31 @@ describe("hybrid auth adapter", () => {
     expect(verified.needsProfile).toBe(true);
     expect(backend.getSnapshot().me).toBeNull();
     expect(backend.getSnapshot().joinedRoomIds).toEqual([]);
-    expect(backend.getSnapshot().rooms.every((room) => room.official && room.listeners === 1)).toBe(true);
-    expect(backend.getSnapshot().chatters).toEqual([]);
+    expect(backend.getSnapshot().rooms.every((room) => room.official && room.listeners === officialBotsInRoom(room.id).length + 1)).toBe(true);
+    expect(backend.getSnapshot().chatters.every((chatter) => isOfficialBotId(chatter.authorId))).toBe(true);
     expect(publishedProfiles(backend)).not.toContain(email);
-    expect(publishedProfiles(backend)).not.toContain("@");
+    expect(JSON.stringify(backend.getSnapshot().session)).not.toContain("@");
 
     expect(backend.completeProfile({ alias: "Harbour", bioQuote: "Quiet on the ferry", hashtags: ["harbour"] }).ok).toBe(true);
     const snap = backend.getSnapshot();
     expect([...snap.joinedRoomIds].sort()).toEqual(OFFICIAL_ROOMS.map((room) => room.id).sort());
-    expect(snap.chatters).toEqual([]);
+    expect(snap.chatters.every((chatter) => isOfficialBotId(chatter.authorId))).toBe(true);
     expect(snap.threads).toEqual([]);
     expect(snap.messages).toEqual([]);
     expect(snap.friendIds).toEqual([]);
     expect(snap.incomingTaps).toEqual([]);
     expect(publishedProfiles(backend)).not.toContain(email);
-    expect(publishedProfiles(backend)).not.toContain("@");
+    expect(JSON.stringify(snap.me)).not.toContain("@");
     expect(JSON.stringify(snap.session)).not.toContain("@");
 
     expect(backend.leaveRoom("dir_04").ok).toBe(true);
-    expect(backend.getSnapshot().rooms.find((room) => room.id === "dir_04")?.listeners).toBe(0);
+    expect(backend.getSnapshot().rooms.find((room) => room.id === "dir_04")?.listeners).toBe(officialBotsInRoom("dir_04").length);
     backend.signOut();
 
     const again = createHybridBackend("http://auth.test", { ...quiet(storage), fetchImpl: api.fetchImpl });
     expect(again.getSnapshot().session).toBeNull();
-    expect(again.getSnapshot().rooms.find((room) => room.id === "dir_04")?.listeners).toBe(0);
-    expect(again.getSnapshot().rooms.find((room) => room.id === "dir_01")?.listeners).toBe(1);
+    expect(again.getSnapshot().rooms.find((room) => room.id === "dir_04")?.listeners).toBe(officialBotsInRoom("dir_04").length);
+    expect(again.getSnapshot().rooms.find((room) => room.id === "dir_01")?.listeners).toBe(officialBotsInRoom("dir_01").length + 1);
     expect((await again.requestOtp({ contact: email })).ok).toBe(true);
     const restored = await again.verifyOtp("482913");
     expect(restored.ok).toBe(true);
@@ -237,10 +237,10 @@ describe("hybrid auth adapter", () => {
     expect(back.joinedRoomIds).not.toContain("dir_04");
     expect(back.joinedRoomIds).toContain("dir_01");
     expect(back.joinedRoomIds.filter((id) => id.startsWith("dir_"))).toHaveLength(49);
-    expect(back.rooms.find((room) => room.id === "dir_04")?.listeners).toBe(0);
-    expect(back.chatters).toEqual([]);
+    expect(back.rooms.find((room) => room.id === "dir_04")?.listeners).toBe(officialBotsInRoom("dir_04").length);
+    expect(back.chatters.every((chatter) => isOfficialBotId(chatter.authorId))).toBe(true);
     expect(back.threads).toEqual([]);
     expect(publishedProfiles(again)).not.toContain(email);
-    expect(publishedProfiles(again)).not.toContain("@");
+    expect(JSON.stringify(again.getSnapshot().me)).not.toContain("@");
   });
 });

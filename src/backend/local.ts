@@ -21,6 +21,8 @@ import {
   type ThreadSummary,
 } from "@/backend/types";
 import { emailSignInError, normalizeEmail } from "@/backend/email";
+import { planOfficialBotPosts } from "@/data/official-bot-activity";
+import { OFFICIAL_BOTS, isOfficialBotId } from "@/data/official-bots";
 import { OFFICIAL_ROOMS, isOfficialRoomId, officialRoomRecords } from "@/data/official-rooms";
 import { RETIRED_BLAST_LINES, RETIRED_ROOM_IDS, RETIRED_SEAT_THREADS, RETIRED_USER_IDS } from "@/data/retired-stock";
 import { coerceAvatar, parseAvatar, type MouseAvatar } from "@/lib/avatar";
@@ -396,6 +398,48 @@ function mergeOfficialRooms(target: State, createdAt: number) {
   }
 }
 
+/**
+ * Insert official bots, their room memberships, and any scheduled lines that
+ * are already due. Does not rewrite a person's profile, rooms, friends, or messages.
+ * Leaving a room removes only that person's membership.
+ */
+function syncOfficialBots(target: State, at: number) {
+  for (const bot of OFFICIAL_BOTS) {
+    if (!target.accounts.some((account) => account.userId === bot.id)) {
+      target.accounts.push({
+        userId: bot.id,
+        contact: null,
+        seated: true,
+        profile: {
+          id: bot.id,
+          alias: bot.handle,
+          bioQuote: bot.quote,
+          hashtags: [...bot.hashtags],
+          joinedAt: at,
+          avatar: bot.avatar,
+        },
+      });
+    }
+    for (const roomId of bot.roomIds) {
+      const seated = target.memberships.some((membership) => membership.userId === bot.id && membership.roomId === roomId);
+      if (!seated) target.memberships.push({ userId: bot.id, roomId, joinedAt: at });
+    }
+  }
+  const have = new Set(target.chatters.map((chatter) => chatter.id));
+  const floor = at - MESSAGE_TTL_MS;
+  for (const post of planOfficialBotPosts(at)) {
+    if (have.has(post.id) || post.createdAt > at || post.createdAt < floor) continue;
+    target.chatters.push({
+      id: post.id,
+      authorId: post.botId,
+      roomId: post.roomId,
+      body: post.body,
+      createdAt: post.createdAt,
+    });
+    have.add(post.id);
+  }
+}
+
 function validNews(news: NewsLink | undefined): news is NewsLink {
   if (!news) return false;
   return (
@@ -443,6 +487,7 @@ export function createLocalBackend(options: LocalOptions = {}): LocalBackend {
     if (!raw) {
       const next = emptyState();
       mergeOfficialRooms(next, now());
+      syncOfficialBots(next, now());
       return next;
     }
     try {
@@ -491,6 +536,7 @@ export function createLocalBackend(options: LocalOptions = {}): LocalBackend {
       }
       stripRetiredStock(next);
       mergeOfficialRooms(next, now());
+      syncOfficialBots(next, now());
       if (next.sessionUserId && !next.accounts.some((account) => account.userId === next.sessionUserId)) {
         next.sessionUserId = null;
       }
@@ -499,6 +545,7 @@ export function createLocalBackend(options: LocalOptions = {}): LocalBackend {
     } catch {
       const next = emptyState();
       mergeOfficialRooms(next, now());
+      syncOfficialBots(next, now());
       return next;
     }
   }
@@ -633,7 +680,7 @@ export function createLocalBackend(options: LocalOptions = {}): LocalBackend {
     const blocked = blockedSet();
     return profiles()
       .map((user) => user.id)
-      .filter((id) => id !== userId && !blocked.has(id) && !isBlocked(id, userId))
+      .filter((id) => id !== userId && !isOfficialBotId(id) && !blocked.has(id) && !isBlocked(id, userId))
       .filter((id) => !isExcluded(userId, id) && !hasOpenTap(userId, id));
   }
 
@@ -1032,6 +1079,7 @@ export function createLocalBackend(options: LocalOptions = {}): LocalBackend {
 
   function runLive() {
     expirePending();
+    syncOfficialBots(state, now());
   }
 
   function cleanRoomName(name: string) {
@@ -1706,6 +1754,7 @@ export function createLocalBackend(options: LocalOptions = {}): LocalBackend {
     resetFloor() {
       state = emptyState();
       mergeOfficialRooms(state, now());
+      syncOfficialBots(state, now());
       flashes = [];
       announcement = "";
       pendingOtp = null;
