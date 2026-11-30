@@ -55,7 +55,7 @@ export interface Room {
   createdBy: string;
   createdAt: number;
   listeners: number;
-  /** Directory room. Empty until someone joins. */
+  /** Directory room. Listener count includes every current member. */
   official?: boolean;
 }
 

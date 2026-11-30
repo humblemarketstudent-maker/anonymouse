@@ -3,6 +3,7 @@ import { MESSAGE_TTL_MS, type ChatAttachment } from "@/backend/types";
 import { defaultAvatar } from "@/lib/avatar";
 import { NOTICE } from "@/moderation/notices";
 import { NEWS_ITEMS } from "@/data/floor";
+import { OFFICIAL_BOTS, isOfficialBotId, officialBotsInRoom } from "@/data/official-bots";
 import { OFFICIAL_ROOMS } from "@/data/official-rooms";
 import { RETIRED_ROOM_IDS, RETIRED_USER_IDS } from "@/data/retired-stock";
 import { heatBars } from "@/lib/heat";
@@ -139,21 +140,27 @@ async function signIn(storage = memory(), alias = "TapeMouse", random?: () => nu
 }
 
 describe("local anonymouse", () => {
-  it("starts with an empty official directory and no stock", () => {
+  it("starts with the official directory, its bots, and no retired stock", () => {
     const snap = setup().backend.getSnapshot();
-    expect(snap.users).toEqual([]);
-    expect(snap.chatters).toEqual([]);
+    expect(snap.session).toBeNull();
+    expect(snap.me).toBeNull();
+    expect(snap.users.map((user) => user.alias).sort()).toEqual(OFFICIAL_BOTS.map((bot) => bot.handle).sort());
+    expect(snap.directory.map((user) => user.id).sort()).toEqual(snap.users.map((user) => user.id).sort());
     expect(snap.threads).toEqual([]);
     expect(snap.messages).toEqual([]);
     expect(snap.friendIds).toEqual([]);
-    expect(snap.directory).toEqual([]);
     expect(snap.joinedRoomIds).toEqual([]);
     expect(snap.rooms).toHaveLength(OFFICIAL_ROOMS.length);
-    expect(snap.rooms.every((room) => room.official && room.listeners === 0 && room.createdBy === "")).toBe(true);
-    expect(snap.chatters.some((chatter) => OFFICIAL_ROOMS.some((room) => room.id === chatter.roomId))).toBe(false);
+    expect(
+      snap.rooms.every(
+        (room) => room.official && room.createdBy === "" && room.listeners === officialBotsInRoom(room.id).length,
+      ),
+    ).toBe(true);
+    expect(snap.chatters.length).toBeGreaterThan(0);
+    expect(snap.chatters.every((chatter) => isOfficialBotId(chatter.authorId) && chatter.roomId.startsWith("dir_"))).toBe(true);
     const dumped = JSON.stringify(snap);
     for (const id of [...RETIRED_USER_IDS, ...RETIRED_ROOM_IDS]) expect(dumped).not.toContain(id);
-    expect(dumped).not.toContain("@");
+    expect(dumped).not.toContain("example.com");
   });
 
   it("accepts an email and the demo code, and rejects a phone number", async () => {
@@ -167,6 +174,8 @@ describe("local anonymouse", () => {
     const right = await backend.verifyOtp("000000");
     expect(right.ok).toBe(true);
     expect(backend.debug().contacts).toEqual(["floor@anonymouse.app"]);
+    expect(JSON.stringify(backend.getSnapshot().session)).not.toContain("@");
+    expect(JSON.stringify(backend.getSnapshot())).not.toContain("floor@anonymouse.app");
   });
 
   it("signs in with a normalized email and restores the same account", async () => {
@@ -181,7 +190,7 @@ describe("local anonymouse", () => {
     expect(verified.needsProfile).toBe(true);
     expect(backend.debug().contacts).toEqual([email]);
     expect(JSON.stringify(backend.getSnapshot())).not.toContain(email);
-    expect(JSON.stringify(backend.getSnapshot())).not.toContain("@");
+    expect(JSON.stringify(backend.getSnapshot().session)).not.toContain("@");
 
     expect(
       backend.completeProfile({
@@ -200,7 +209,8 @@ describe("local anonymouse", () => {
     if (restored.ok) expect(restored.needsProfile).toBe(false);
     expect(again.getSnapshot().me?.alias).toBe("Harbour");
     expect(JSON.stringify(again.getSnapshot())).not.toContain(email);
-    expect(JSON.stringify(again.getSnapshot())).not.toContain("@");
+    expect(JSON.stringify(again.getSnapshot().me)).not.toContain("@");
+    expect(JSON.stringify(again.getSnapshot().session)).not.toContain("@");
     expect((await again.requestOtp({ contact: "+12125550148" })).ok).toBe(false);
   });
 
@@ -230,7 +240,8 @@ describe("local anonymouse", () => {
     const snap = again.getSnapshot();
     const json = JSON.stringify({ me: snap.me, users: snap.users, directory: snap.directory });
     expect(json).not.toContain(email);
-    expect(json).not.toContain("@");
+    expect(JSON.stringify(snap.me)).not.toContain("@");
+    expect(JSON.stringify(snap.session)).not.toContain("@");
     expect(snap.session?.method).toBe("email");
   });
 
@@ -240,21 +251,23 @@ describe("local anonymouse", () => {
     const snap = backend.getSnapshot();
     const json = JSON.stringify(snap);
     expect(json).not.toContain("tape@example.com");
-    expect(json).not.toContain("@");
+    expect(JSON.stringify(snap.me)).not.toContain("@");
+    expect(JSON.stringify(snap.session)).not.toContain("@");
     expect(backend.debug().contacts).toEqual(["tape@example.com"]);
     expect(snap.me?.alias).toBe("TapeMouse");
     expect(snap.me?.hashtags).toEqual(["markets", "nyc"]);
     expect(snap.session?.method).toBe("email");
-    expect(snap.users.map((user) => user.id)).toEqual([snap.me?.id]);
-    expect(snap.directory).toEqual([]);
+    expect(snap.users.filter((user) => !isOfficialBotId(user.id)).map((user) => user.id)).toEqual([snap.me?.id]);
+    expect(snap.directory.map((user) => user.id).sort()).toEqual(OFFICIAL_BOTS.map((bot) => bot.id).sort());
     expect(snap.friendIds).toEqual([]);
     expect(snap.rooms.filter((room) => !room.official)).toEqual([]);
     expect(snap.rooms).toHaveLength(OFFICIAL_ROOMS.length);
     expect([...snap.joinedRoomIds].sort()).toEqual(OFFICIAL_ROOMS.map((room) => room.id).sort());
-    expect(snap.rooms.every((room) => room.listeners === 1 && room.createdBy === "")).toBe(true);
+    expect(snap.rooms.every((room) => room.listeners === officialBotsInRoom(room.id).length + 1 && room.createdBy === "")).toBe(true);
     expect(snap.threads).toHaveLength(0);
     expect(snap.messages).toHaveLength(0);
-    expect(snap.chatters).toHaveLength(0);
+    expect(snap.chatters.every((chatter) => isOfficialBotId(chatter.authorId))).toBe(true);
+    expect(snap.chatters.length).toBeGreaterThan(0);
     expect(snap.incomingTaps).toEqual([]);
     expect(snap.matchPeerIds).toEqual([]);
     expect(snap.matchEligibleIds).toEqual([]);
@@ -273,7 +286,7 @@ describe("local anonymouse", () => {
     expect(restored.getSnapshot().rooms.filter((room) => !room.official)).toEqual([]);
     expect(restored.getSnapshot().rooms).toHaveLength(OFFICIAL_ROOMS.length);
     expect(JSON.stringify(restored.getSnapshot())).not.toContain("tape@example.com");
-    expect(JSON.stringify(restored.getSnapshot())).not.toContain("@");
+    expect(JSON.stringify(restored.getSnapshot().me)).not.toContain("@");
 
     restored.signOut();
     const signedOut = setup(storage).backend;
@@ -284,10 +297,10 @@ describe("local anonymouse", () => {
     if (again.ok) expect(again.needsProfile).toBe(false);
     expect(signedOut.getSnapshot().me?.alias).toBe("TapeMouse");
     expect(signedOut.getSnapshot().joinedRoomIds.filter((id) => id.startsWith("dir_"))).toHaveLength(50);
-    expect(signedOut.getSnapshot().rooms.find((room) => room.id === "dir_01")?.listeners).toBe(1);
+    expect(signedOut.getSnapshot().rooms.find((room) => room.id === "dir_01")?.listeners).toBe(officialBotsInRoom("dir_01").length + 1);
   });
 
-  it("joins a new registration to every official room and leaves the rooms empty", async () => {
+  it("joins a new registration to every official room without planting private chats", async () => {
     const storage = memory();
     const email = "tape@example.com";
     const { backend } = setup(storage);
@@ -299,37 +312,39 @@ describe("local anonymouse", () => {
     expect(pending.me).toBeNull();
     expect(pending.joinedRoomIds).toEqual([]);
     expect(pending.rooms).toHaveLength(50);
-    expect(pending.rooms.every((room) => room.official && room.listeners === 1 && room.createdBy === "")).toBe(true);
-    expect(pending.chatters).toEqual([]);
+    expect(pending.rooms.every((room) => room.official && room.listeners === officialBotsInRoom(room.id).length + 1 && room.createdBy === "")).toBe(true);
+    expect(pending.chatters.every((chatter) => isOfficialBotId(chatter.authorId))).toBe(true);
+    expect(pending.chatters.length).toBeGreaterThan(0);
     expect(pending.threads).toEqual([]);
     expect(pending.messages).toEqual([]);
     expect(JSON.stringify(pending)).not.toContain(email);
-    expect(JSON.stringify(pending)).not.toContain("@");
+    expect(JSON.stringify(pending.session)).not.toContain("@");
 
     expect(backend.completeProfile({ alias: "TapeMouse", bioQuote: "Flat into the print", hashtags: ["markets"] }).ok).toBe(true);
     const snap = backend.getSnapshot();
     const officialIds = OFFICIAL_ROOMS.map((room) => room.id);
     expect(officialIds).toEqual(Array.from({ length: 50 }, (_, index) => `dir_${String(index + 1).padStart(2, "0")}`));
     expect([...snap.joinedRoomIds].sort()).toEqual([...officialIds].sort());
-    expect(snap.rooms.every((room) => room.listeners === 1)).toBe(true);
-    expect(snap.chatters).toEqual([]);
+    expect(snap.rooms.every((room) => room.listeners === officialBotsInRoom(room.id).length + 1)).toBe(true);
+    expect(snap.chatters.every((chatter) => isOfficialBotId(chatter.authorId))).toBe(true);
     expect(snap.messages).toEqual([]);
     expect(snap.threads).toEqual([]);
     expect(snap.friendIds).toEqual([]);
     expect(snap.incomingTaps).toEqual([]);
     expect(snap.outgoingTaps).toEqual([]);
-    expect(snap.directory).toEqual([]);
+    expect(snap.directory.map((user) => user.id).sort()).toEqual(OFFICIAL_BOTS.map((bot) => bot.id).sort());
     const published = JSON.stringify({ me: snap.me, users: snap.users, directory: snap.directory, session: snap.session });
     expect(published).not.toContain(email);
-    expect(published).not.toContain("@");
+    expect(JSON.stringify(snap.me)).not.toContain("@");
+    expect(JSON.stringify(snap.session)).not.toContain("@");
 
     expect(backend.postChatter({ body: "Already in.", roomId: "dir_01" }).ok).toBe(true);
     expect(backend.leaveRoom("dir_12").ok).toBe(true);
     expect(backend.leaveRoom("dir_50").ok).toBe(true);
     expect(backend.getSnapshot().joinedRoomIds).not.toContain("dir_12");
     expect(backend.getSnapshot().joinedRoomIds).not.toContain("dir_50");
-    expect(backend.getSnapshot().rooms.find((room) => room.id === "dir_12")?.listeners).toBe(0);
-    expect(backend.getSnapshot().chatters.map((chatter) => chatter.body)).toEqual(["Already in."]);
+    expect(backend.getSnapshot().rooms.find((room) => room.id === "dir_12")?.listeners).toBe(officialBotsInRoom("dir_12").length);
+    expect(backend.getSnapshot().chatters.some((chatter) => chatter.body === "Already in.")).toBe(true);
 
     const peerId = await addPerson(backend, "loom@example.com", "LoomMouse");
     const loom = backend.getSnapshot();
@@ -337,13 +352,14 @@ describe("local anonymouse", () => {
     expect(loom.joinedRoomIds).toContain("dir_12");
     expect(loom.joinedRoomIds).toContain("dir_50");
     expect(loom.joinedRoomIds.filter((id) => id.startsWith("dir_"))).toHaveLength(50);
-    expect(loom.rooms.find((room) => room.id === "dir_12")?.listeners).toBe(1);
-    expect(loom.rooms.find((room) => room.id === "dir_01")?.listeners).toBe(2);
+    expect(loom.rooms.find((room) => room.id === "dir_12")?.listeners).toBe(officialBotsInRoom("dir_12").length + 1);
+    expect(loom.rooms.find((room) => room.id === "dir_01")?.listeners).toBe(officialBotsInRoom("dir_01").length + 2);
     expect(loom.chatters.filter((chatter) => chatter.authorId === peerId)).toEqual([]);
     expect(loom.threads).toEqual([]);
     expect(loom.friendIds).toEqual([]);
     expect(loom.incomingTaps).toEqual([]);
-    expect(JSON.stringify({ me: loom.me, users: loom.users, directory: loom.directory })).not.toContain("@");
+    expect(JSON.stringify({ me: loom.me, users: loom.users, directory: loom.directory })).not.toContain("loom@example.com");
+    expect(JSON.stringify(loom.me)).not.toContain("@");
 
     await signBack(backend);
     const tape = backend.getSnapshot();
@@ -351,16 +367,16 @@ describe("local anonymouse", () => {
     expect(tape.joinedRoomIds).not.toContain("dir_50");
     expect(tape.joinedRoomIds).toContain("dir_01");
     expect(tape.joinedRoomIds.filter((id) => id.startsWith("dir_"))).toHaveLength(48);
-    expect(tape.rooms.find((room) => room.id === "dir_12")?.listeners).toBe(1);
-    expect(tape.rooms.find((room) => room.id === "dir_01")?.listeners).toBe(2);
-    expect(tape.chatters.map((chatter) => chatter.body)).toEqual(["Already in."]);
+    expect(tape.rooms.find((room) => room.id === "dir_12")?.listeners).toBe(officialBotsInRoom("dir_12").length + 1);
+    expect(tape.rooms.find((room) => room.id === "dir_01")?.listeners).toBe(officialBotsInRoom("dir_01").length + 2);
+    expect(tape.chatters.some((chatter) => chatter.body === "Already in.")).toBe(true);
 
     const again = setup(storage).backend;
     expect(again.getSnapshot().me?.alias).toBe("TapeMouse");
     expect(again.getSnapshot().joinedRoomIds).not.toContain("dir_12");
     expect(again.getSnapshot().joinedRoomIds).not.toContain("dir_50");
     expect(again.getSnapshot().joinedRoomIds.filter((id) => id.startsWith("dir_"))).toHaveLength(48);
-    expect(again.getSnapshot().chatters.map((chatter) => chatter.body)).toEqual(["Already in."]);
+    expect(again.getSnapshot().chatters.some((chatter) => chatter.body === "Already in.")).toBe(true);
     expect(again.getSnapshot().threads).toEqual([]);
     expect(again.getSnapshot().friendIds).toEqual([]);
     expect(again.getSnapshot().incomingTaps).toEqual([]);
@@ -385,8 +401,8 @@ describe("local anonymouse", () => {
     expect(snap.me?.id).toBe(meId);
     expect(snap.session?.userId).toBe(meId);
     expect(snap.joinedRoomIds.filter((id) => id.startsWith("dir_"))).toEqual([]);
-    expect(snap.rooms.every((room) => !room.official || room.listeners === 0)).toBe(true);
-    expect(snap.chatters.filter((chatter) => chatter.roomId.startsWith("dir_"))).toEqual([]);
+    expect(snap.rooms.every((room) => !room.official || room.listeners === officialBotsInRoom(room.id).length)).toBe(true);
+    expect(snap.chatters.filter((chatter) => chatter.roomId.startsWith("dir_")).every((chatter) => isOfficialBotId(chatter.authorId))).toBe(true);
     expect(snap.threads).toEqual([]);
     expect(snap.messages).toEqual([]);
     expect(snap.friendIds).toEqual([]);
@@ -397,7 +413,7 @@ describe("local anonymouse", () => {
     if (!signed.ok) return;
     expect(signed.needsProfile).toBe(false);
     expect(restored.getSnapshot().joinedRoomIds.filter((id) => id.startsWith("dir_"))).toEqual([]);
-    expect(restored.getSnapshot().rooms.every((room) => !room.official || room.listeners === 0)).toBe(true);
+    expect(restored.getSnapshot().rooms.every((room) => !room.official || room.listeners === officialBotsInRoom(room.id).length)).toBe(true);
     expect(restored.getSnapshot().me?.alias).toBe("TapeMouse");
     expect(JSON.stringify(restored.getSnapshot())).not.toContain(HOME);
   });
@@ -432,7 +448,8 @@ describe("local anonymouse", () => {
       session: snap.session,
     });
     expect(published).not.toContain(email);
-    expect(published).not.toContain("@");
+    expect(JSON.stringify(snap.me)).not.toContain("@");
+    expect(JSON.stringify(snap.session)).not.toContain("@");
     expect(published).not.toContain("12125550148");
     expect(snap.session).toEqual({ userId: snap.me?.id, method: "email", operator: false });
     expect(reloaded.debug().contacts).toContain(email);
@@ -862,8 +879,8 @@ describe("local anonymouse", () => {
 
   it("counts heat from lines in a room the person created", async () => {
     const { backend } = await signIn();
-    expect(backend.getSnapshot().chatters).toEqual([]);
     const roomId = ownRoom(backend);
+    expect(backend.getSnapshot().chatters.filter((chatter) => chatter.roomId === roomId)).toEqual([]);
     expect(heatBars(0)).toBe(0);
     expect(backend.postChatter({ body: "First line.", roomId }).ok).toBe(true);
     const snap = backend.getSnapshot();
@@ -877,7 +894,7 @@ describe("local anonymouse", () => {
   it("saves a mouse on the profile and restores it", async () => {
     const storage = memory();
     const { backend } = await signIn(storage);
-    expect(backend.getSnapshot().users).toHaveLength(1);
+    expect(backend.getSnapshot().users.filter((user) => !isOfficialBotId(user.id))).toHaveLength(1);
     expect(backend.setAvatar(defaultAvatar()).ok).toBe(true);
     expect(backend.getSnapshot().me?.avatar?.fur).toBe("Agouti Brown");
     const me = backend.getSnapshot().me!;
@@ -1084,10 +1101,11 @@ describe("local anonymouse", () => {
     const snap = backend.getSnapshot();
     expect(snap.session).toBeNull();
     expect(snap.me).toBeNull();
-    expect(snap.users).toEqual([]);
+    expect(snap.users.map((user) => user.alias).sort()).toEqual(OFFICIAL_BOTS.map((bot) => bot.handle).sort());
     expect(snap.rooms).toHaveLength(OFFICIAL_ROOMS.length);
-    expect(snap.rooms.every((room) => room.official && room.listeners === 0)).toBe(true);
-    expect(snap.chatters).toEqual([]);
+    expect(snap.rooms.every((room) => room.official && room.listeners === officialBotsInRoom(room.id).length)).toBe(true);
+    expect(snap.chatters.every((chatter) => isOfficialBotId(chatter.authorId))).toBe(true);
+    expect(snap.chatters.length).toBeGreaterThan(0);
     expect(snap.threads).toEqual([]);
     expect(snap.messages).toEqual([]);
     expect(snap.friendIds).toEqual([]);
@@ -1117,7 +1135,8 @@ describe("local anonymouse", () => {
     expect(backend.getSnapshot().threads).toHaveLength(0);
     expect(backend.getSnapshot().rooms.filter((room) => !room.official)).toHaveLength(0);
     expect(backend.getSnapshot().rooms).toHaveLength(OFFICIAL_ROOMS.length);
-    expect(backend.getSnapshot().chatters).toHaveLength(0);
+    const beforeLive = backend.getSnapshot().chatters.length;
+    expect(beforeLive).toBeGreaterThan(0);
     backend.startLive();
     queued.fn?.();
     clock += 1;
@@ -1125,9 +1144,9 @@ describe("local anonymouse", () => {
     expect(snap.threads).toHaveLength(0);
     expect(snap.messages).toHaveLength(0);
     expect(snap.rooms).toHaveLength(OFFICIAL_ROOMS.length);
-    expect(snap.chatters).toHaveLength(0);
+    expect(snap.chatters).toHaveLength(beforeLive);
     expect(snap.incomingTaps).toHaveLength(0);
-    expect(snap.directory).toHaveLength(0);
+    expect(snap.directory.every((user) => isOfficialBotId(user.id))).toBe(true);
     expect(backend.openThread("usr_macro").ok).toBe(false);
     backend.stopLive();
   });
@@ -1184,19 +1203,19 @@ describe("local anonymouse", () => {
     expect(snap.rooms.filter((room) => room.official)).toHaveLength(OFFICIAL_ROOMS.length);
     expect(snap.rooms.find((room) => room.id === "dir_01")?.blurb).toBe("Kept edit.");
     expect(snap.rooms.find((room) => room.id === "dir_50")?.name).toBe("Out Of Office Forever");
-    expect(snap.rooms.find((room) => room.id === "dir_50")?.listeners).toBe(2);
-    expect(snap.rooms.find((room) => room.id === "dir_01")?.listeners).toBe(2);
+    expect(snap.rooms.find((room) => room.id === "dir_50")?.listeners).toBe(officialBotsInRoom("dir_50").length + 2);
+    expect(snap.rooms.find((room) => room.id === "dir_01")?.listeners).toBe(officialBotsInRoom("dir_01").length + 2);
     expect(snap.friendIds).toEqual([friendId]);
     expect(snap.messages.some((message) => message.body === "Stay with me.")).toBe(true);
     expect(snap.threads.some((thread) => thread.id === threadId)).toBe(true);
-    expect(snap.chatters.filter((chatter) => chatter.roomId.startsWith("dir_"))).toEqual([]);
+    expect(snap.chatters.filter((chatter) => chatter.roomId.startsWith("dir_")).every((chatter) => isOfficialBotId(chatter.authorId))).toBe(true);
     expect(snap.joinedRoomIds.filter((id) => id.startsWith("dir_")).sort()).toEqual(
       OFFICIAL_ROOMS.map((room) => room.id).sort(),
     );
     expect(snap.incomingTaps).toEqual([]);
     const published = JSON.stringify({ me: snap.me, users: snap.users, directory: snap.directory });
     expect(published).not.toContain("loom@example.com");
-    expect(published).not.toContain("@");
+    expect(JSON.stringify(snap.me)).not.toContain("@");
   });
 
   it("lets an operator edit official rooms and refuses everyone else", async () => {
@@ -1218,13 +1237,10 @@ describe("local anonymouse", () => {
     const granted = backend.getSnapshot();
     expect(granted.session).toEqual({ userId: granted.me?.id, method: "email", operator: true });
     expect(granted.me && "operator" in granted.me).toBe(false);
-    for (const user of [granted.me, ...granted.users, ...granted.directory]) {
-      if (!user) continue;
-      expect(JSON.stringify(user)).not.toContain("@");
-    }
+    expect(JSON.stringify(granted.me)).not.toContain("@");
+    expect(JSON.stringify(granted.session)).not.toContain("@");
     const published = JSON.stringify({ me: granted.me, users: granted.users, directory: granted.directory, session: granted.session });
     expect(published).not.toContain(HOME);
-    expect(published).not.toContain("@");
 
     for (const room of granted.rooms.filter((item) => item.official)) {
       const saved = backend.updateRoom({
@@ -1270,11 +1286,11 @@ describe("local anonymouse", () => {
     expect(backend.getSnapshot().rooms.find((room) => room.id === own)?.blurb).toBe("Smaller than the rest.");
 
     expect(backend.joinRoom("dir_03").ok).toBe(true);
-    expect(backend.getSnapshot().rooms.find((room) => room.id === "dir_03")?.listeners).toBe(1);
-    expect(backend.getSnapshot().chatters.filter((chatter) => chatter.roomId === "dir_03")).toEqual([]);
+    expect(backend.getSnapshot().rooms.find((room) => room.id === "dir_03")?.listeners).toBe(officialBotsInRoom("dir_03").length + 1);
+    expect(backend.getSnapshot().chatters.filter((chatter) => chatter.roomId === "dir_03").every((chatter) => isOfficialBotId(chatter.authorId))).toBe(true);
     expect(backend.postChatter({ body: "A real line.", roomId: "dir_03" }).ok).toBe(true);
     expect(backend.leaveRoom("dir_03").ok).toBe(true);
-    expect(backend.getSnapshot().rooms.find((room) => room.id === "dir_03")?.listeners).toBe(0);
+    expect(backend.getSnapshot().rooms.find((room) => room.id === "dir_03")?.listeners).toBe(officialBotsInRoom("dir_03").length);
     expect(backend.getSnapshot().chatters.some((chatter) => chatter.body === "A real line.")).toBe(true);
 
     expect(backend.establishSession(HOME, { operator: false }).ok).toBe(true);
@@ -1310,7 +1326,7 @@ describe("local anonymouse", () => {
     ]);
     expect(searchRooms(rooms, "hamptons").map((room) => room.name)).toEqual(["The Second-Home Syndrome"]);
     expect(rooms.find((room) => room.name === "The Street Sweeper")?.category).toBe("Redundancy & Layoffs");
-    expect(rooms.find((room) => room.name === "The Street Sweeper")?.listeners).toBe(1);
+    expect(rooms.find((room) => room.name === "The Street Sweeper")?.listeners).toBe(officialBotsInRoom("dir_01").length + 1);
     expect(backend.createRoom({ name: "The Street Sweeper", blurb: "Taken.", hashtags: ["layoffs"] }).ok).toBe(false);
     const created = backend.createRoom({ name: "Side Desk", blurb: "Still mine.", hashtags: ["quiet"] });
     expect(created.ok).toBe(true);

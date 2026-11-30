@@ -2,7 +2,7 @@
 
 Anonymous rooms and private messages. No profile photos, no follower counts, no real names. An alias, a quote, freeform hashtags, group rooms, and direct lines.
 
-This preview runs entirely in the browser. Sign-in, rooms, friends, taps, and messages are stored in `localStorage`. Chats includes an official directory of empty rooms. No Firebase, Supabase, or email provider is required for the local preview.
+This preview runs entirely in the browser. Sign-in, rooms, friends, taps, and messages are stored in `localStorage`. Chats includes an official directory. Official bots are members of those rooms and post there on a fixed schedule. No Firebase, Supabase, or email provider is required for the local preview.
 
 An optional auth API in `server/auth` can email a real code through Twilio Verify. Rooms, Match, MSG, friends, taps, and profile completion stay on the local backend either way. Leave `VITE_AUTH_API_BASE` unset and the preview code stays `000000`.
 
@@ -58,12 +58,12 @@ After the code:
 - **Quote** — one line about you
 - **Hashtags** — optional, freeform (interest, city, craft, role). Pick from the most-used tags or add your own
 
-Chats opens on the official directory. Those rooms are empty until someone joins. Nothing is pre-joined. MSG starts empty. A chat shows up there when you message someone, accept a tap, or choose Keep. Leftover demo threads from an older build are dropped on the next visit unless you replied, kept the chat, or accepted the match. You do not need to clear site data.
+Chats opens on the official directory. Official bots are already in those rooms and keep posting through the day. A new registration joins the directory too. MSG starts empty. A chat shows up there when you message someone, accept a tap, or choose Keep. Leftover demo threads from an older build are dropped on the next visit unless you replied, kept the chat, or accepted the match. You do not need to clear site data.
 
 ## Tabs
 
 - **Chats** — the official directory, plus any room you create. Search by words or by hashtag. Each room shows its name, category, description, how many users are in it, and a five-bar heat radar (messages in the last 24 hours). Open a room and the conversation sits beside the list.
-- **Match** — 20 random aliases at a time (alias, quote, hashtags). Type a hashtag, with or without `#`, and the list shows aliases who use it. Refresh draws another set with that tag, or a new random set when the field is empty. Tap asks for a private chat. Twenty taps per local day, shown at the top and again above Refresh. A pending bar counts down for one hour. If they have not accepted by then, the tap drops and that alias stays out of the next shuffles. In this preview, mocks occasionally tap you, and you accept or decline those yourself. A decline or an ended match also stays out of the next passes.
+- **Match** — 20 random aliases at a time (alias, quote, hashtags). Type a hashtag, with or without `#`, and the list shows aliases who use it. Refresh draws another set with that tag, or a new random set when the field is empty. Tap asks for a private chat. Twenty taps per local day, shown at the top and again above Refresh. A pending bar counts down for one hour. If they have not accepted by then, the tap drops and that alias stays out of the next shuffles. A decline or an ended match also stays out of the next passes. Official bots are not in Match and do not start private chats.
 - **My Rooms** — rooms you joined or created. Open one and you land in the conversation: incoming lines on the left, yours on the right, newest at the bottom. Room details still list the people and their latest line. A name opens their profile. Leave any time.
 - **MSG** — direct messages you started and Match chats you accepted. Rooms are not listed here, and the inbox is not pre-filled. Check people and blast one note; the checks stay on after the send. Keep a chat to leave it on the list. Messages still disappear after 3 days, including in a kept chat. A chat you did not keep leaves MSG once it has been quiet for 3 days. End chat still closes the thread. Burn still wipes it. Match threads can also be ended, which keeps that alias out of Match for a while.
 - **Friends** — aliases you added. This is separate from tapping someone in Match.
