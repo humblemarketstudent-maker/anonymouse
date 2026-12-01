@@ -2,7 +2,9 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import { DEMO_OTP } from "../../src/backend/demo-otp.ts";
 import { emailSignInError, normalizeEmail } from "../../src/backend/email.ts";
 import { demoOtpEnabled, sessionReady, twilioReady, type AuthConfig } from "./config.ts";
+import { sanitizePublicItems, type PublicNewsItem } from "./feeds.ts";
 import { createLimiter, type Limiter } from "./limits.ts";
+import { createNewsService } from "./news.ts";
 import { signSession } from "./token.ts";
 import { checkEmail, startEmail } from "./twilio.ts";
 
@@ -11,6 +13,8 @@ export interface AuthDeps {
   fetchImpl?: typeof fetch;
   now?: () => number;
   limiter?: Limiter;
+  /** Headline cache. Tests can pass a stub. The default reads public RSS and keeps no addresses. */
+  news?: { load: () => Promise<PublicNewsItem[]> };
 }
 
 function send(res: ServerResponse, status: number, body: unknown, origin: string) {
@@ -89,6 +93,7 @@ export function createApp(deps: AuthDeps) {
   const fetchImpl = deps.fetchImpl ?? fetch;
   const now = deps.now ?? (() => Date.now());
   const limiter = deps.limiter ?? createLimiter(config.sessionSecret || "anonymouse-auth-unconfigured");
+  const news = deps.news ?? createNewsService({ fetchImpl, now });
 
   async function requestOtp(req: IncomingMessage, res: ServerResponse, origin: string) {
     if (!sessionReady(config)) {
@@ -202,6 +207,16 @@ export function createApp(deps: AuthDeps) {
     try {
       if (req.method === "GET" && path === "/api/auth/health") {
         send(res, 200, { ok: true }, origin);
+        return;
+      }
+      if (req.method === "GET" && path === "/api/auth/news") {
+        let items: PublicNewsItem[] = [];
+        try {
+          items = sanitizePublicItems(await news.load());
+        } catch {
+          items = [];
+        }
+        send(res, 200, { ok: true, items }, origin);
         return;
       }
       if (req.method === "POST" && path === "/api/auth/request-otp") {

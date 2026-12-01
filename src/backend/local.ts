@@ -22,6 +22,7 @@ import {
 } from "@/backend/types";
 import { emailSignInError, normalizeEmail } from "@/backend/email";
 import { planOfficialBotPosts } from "@/data/official-bot-activity";
+import { allowHeadlineUrl, type Headline } from "@/data/official-bot-news";
 import { OFFICIAL_BOTS, isOfficialBotId } from "@/data/official-bots";
 import { OFFICIAL_ROOMS, isOfficialRoomId, officialRoomRecords } from "@/data/official-rooms";
 import { RETIRED_BLAST_LINES, RETIRED_ROOM_IDS, RETIRED_SEAT_THREADS, RETIRED_USER_IDS } from "@/data/retired-stock";
@@ -162,6 +163,11 @@ export interface LocalOptions {
   schedule?: (fn: () => void, ms: number) => () => void;
   journal?: Journal;
   rate?: RateStore;
+  /**
+   * Headlines for official-bot slots. Unset means scripted posts only and no network.
+   * A rejection, timeout, or empty list keeps the scripted line.
+   */
+  loadHeadlines?: () => Promise<readonly Headline[]>;
 }
 
 export interface LocalBackend extends Backend {
@@ -398,12 +404,22 @@ function mergeOfficialRooms(target: State, createdAt: number) {
   }
 }
 
+interface BotSyncOptions {
+  headlines?: readonly Headline[];
+  /** Skip headline slots until the fetch settles, so a slow response can still fill them. */
+  holdNewsSlots?: boolean;
+}
+
+const HEADLINE_SUCCESS_MS = 30 * 60 * 1000;
+const HEADLINE_RETRY_MS = 2 * 60 * 1000;
+const HEADLINE_WAIT_MS = 5000;
+
 /**
  * Insert official bots, their room memberships, and any scheduled lines that
  * are already due. Does not rewrite a person's profile, rooms, friends, or messages.
- * Leaving a room removes only that person's membership.
+ * Does not replace a line that is already stored. Leaving a room removes only that person's membership.
  */
-function syncOfficialBots(target: State, at: number) {
+function syncOfficialBots(target: State, at: number, options: BotSyncOptions = {}) {
   for (const bot of OFFICIAL_BOTS) {
     if (!target.accounts.some((account) => account.userId === bot.id)) {
       target.accounts.push({
@@ -427,17 +443,32 @@ function syncOfficialBots(target: State, at: number) {
   }
   const have = new Set(target.chatters.map((chatter) => chatter.id));
   const floor = at - MESSAGE_TTL_MS;
-  for (const post of planOfficialBotPosts(at)) {
+  const headlines = options.holdNewsSlots ? [] : (options.headlines ?? []);
+  for (const post of planOfficialBotPosts(at, headlines)) {
+    if (options.holdNewsSlots && post.newsSlot) continue;
     if (have.has(post.id) || post.createdAt > at || post.createdAt < floor) continue;
-    target.chatters.push({
+    if (contactViolation(botPostText(post.body, post.news?.url))) continue;
+    const chatter: Chatter = {
       id: post.id,
       authorId: post.botId,
       roomId: post.roomId,
       body: post.body,
       createdAt: post.createdAt,
-    });
+    };
+    if (post.news && newsIsPostable(post.news, post.body)) chatter.news = post.news;
+    target.chatters.push(chatter);
     have.add(post.id);
   }
+}
+
+function botPostText(body: string, url: string | undefined): string {
+  if (!url || allowHeadlineUrl(url) !== url) return body;
+  return body.split(url).join(" ");
+}
+
+function newsIsPostable(news: NewsLink, body: string): boolean {
+  if (!validNews(news) || allowHeadlineUrl(news.url) !== news.url) return false;
+  return contactViolation([botPostText(body, news.url), news.title, news.summary, news.source].join("\n")) == null;
 }
 
 function validNews(news: NewsLink | undefined): news is NewsLink {
@@ -470,6 +501,19 @@ export function createLocalBackend(options: LocalOptions = {}): LocalBackend {
     return `${prefix}_${now().toString(36)}_${rand}_${seq.toString(36)}`;
   };
 
+  let headlines: readonly Headline[] = [];
+  let headlinesSettled = options.loadHeadlines == null;
+  let headlinesAt = 0;
+  let headlinesLoading = false;
+  let headlineWait = HEADLINE_RETRY_MS;
+
+  function botSync(): BotSyncOptions {
+    return {
+      headlines: headlinesSettled ? headlines : [],
+      holdNewsSlots: !headlinesSettled,
+    };
+  }
+
   let state = load();
   let flashes: Flash[] = [];
   let announcement = "";
@@ -487,7 +531,7 @@ export function createLocalBackend(options: LocalOptions = {}): LocalBackend {
     if (!raw) {
       const next = emptyState();
       mergeOfficialRooms(next, now());
-      syncOfficialBots(next, now());
+      syncOfficialBots(next, now(), botSync());
       return next;
     }
     try {
@@ -536,7 +580,7 @@ export function createLocalBackend(options: LocalOptions = {}): LocalBackend {
       }
       stripRetiredStock(next);
       mergeOfficialRooms(next, now());
-      syncOfficialBots(next, now());
+      syncOfficialBots(next, now(), botSync());
       if (next.sessionUserId && !next.accounts.some((account) => account.userId === next.sessionUserId)) {
         next.sessionUserId = null;
       }
@@ -545,7 +589,7 @@ export function createLocalBackend(options: LocalOptions = {}): LocalBackend {
     } catch {
       const next = emptyState();
       mergeOfficialRooms(next, now());
-      syncOfficialBots(next, now());
+      syncOfficialBots(next, now(), botSync());
       return next;
     }
   }
@@ -868,7 +912,10 @@ export function createLocalBackend(options: LocalOptions = {}): LocalBackend {
 
   function chatterVisible(chatter: Chatter): boolean {
     if (chatter.createdAt < now() - MESSAGE_TTL_MS) return false;
-    const haystack = contactHaystack([chatter.body, chatter.news?.url, chatter.news?.title, chatter.news?.summary]);
+    const trusted = isOfficialBotId(chatter.authorId) && chatter.news && allowHeadlineUrl(chatter.news.url) === chatter.news.url;
+    const haystack = trusted
+      ? contactHaystack([botPostText(chatter.body, chatter.news?.url), chatter.news?.title, chatter.news?.summary, chatter.news?.source])
+      : contactHaystack([chatter.body, chatter.news?.url, chatter.news?.title, chatter.news?.summary]);
     return !contactViolation(haystack);
   }
 
@@ -1079,7 +1126,37 @@ export function createLocalBackend(options: LocalOptions = {}): LocalBackend {
 
   function runLive() {
     expirePending();
-    syncOfficialBots(state, now());
+    if (options.loadHeadlines && headlinesSettled && !headlinesLoading && now() - headlinesAt >= headlineWait) {
+      startHeadlineLoad();
+    }
+    syncOfficialBots(state, now(), botSync());
+  }
+
+  function startHeadlineLoad() {
+    const loader = options.loadHeadlines;
+    if (!loader || headlinesLoading) return;
+    headlinesLoading = true;
+    let done = false;
+    let cancelTimer = () => {};
+    const finish = (next: readonly Headline[] | null) => {
+      if (done) return;
+      done = true;
+      headlinesLoading = false;
+      cancelTimer();
+      if (next) headlines = next;
+      headlinesSettled = true;
+      headlinesAt = now();
+      headlineWait = headlines.length > 0 ? HEADLINE_SUCCESS_MS : HEADLINE_RETRY_MS;
+      syncOfficialBots(state, now(), botSync());
+      emit();
+    };
+    cancelTimer = schedule(() => finish(null), HEADLINE_WAIT_MS);
+    Promise.resolve()
+      .then(() => loader())
+      .then(
+        (items) => finish(Array.isArray(items) ? items : []),
+        () => finish(null),
+      );
   }
 
   function cleanRoomName(name: string) {
@@ -1759,7 +1836,7 @@ export function createLocalBackend(options: LocalOptions = {}): LocalBackend {
     resetFloor() {
       state = emptyState();
       mergeOfficialRooms(state, now());
-      syncOfficialBots(state, now());
+      syncOfficialBots(state, now(), botSync());
       flashes = [];
       announcement = "";
       pendingOtp = null;
@@ -1788,5 +1865,6 @@ export function createLocalBackend(options: LocalOptions = {}): LocalBackend {
     },
   };
 
+  if (options.loadHeadlines) startHeadlineLoad();
   return api;
 }

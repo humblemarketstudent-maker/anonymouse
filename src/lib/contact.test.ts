@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { NEWS_ITEMS } from "@/data/floor";
 import { CONTACT_BLOCKED, contactViolation } from "@/lib/contact";
+import { redactContacts } from "@/moderation/pii";
 
 const ORDINARY = [
   "The dollar is the tell. Everything else is narrating it.",
@@ -76,5 +77,26 @@ describe("contactViolation", () => {
     expect(CONTACT_BLOCKED).toMatch(/aren't allowed/i);
     expect(CONTACT_BLOCKED).toMatch(/Phone numbers/);
     expect(CONTACT_BLOCKED).toMatch(/Telegram/);
+  });
+
+  it("masks a phone number hidden in a URL the same way it masks any other number", () => {
+    const hidden = "https://x.co/85291234567";
+    const article = "https://www.reuters.com/article/id2125550199";
+    expect(contactViolation(hidden)).toBe("phone");
+    expect(contactViolation(article)).toBe("phone");
+    for (const raw of [`see ${hidden}`, `Read ${article} then call 212-555-0199`]) {
+      const masked = redactContacts(raw);
+      expect(masked.redacted, raw).toBe(true);
+      expect(masked.types, raw).toContain("phone");
+      expect(masked.text, raw).not.toContain("85291234567");
+      expect(masked.text, raw).not.toContain("2125550199");
+      expect(masked.text, raw).not.toContain("212-555-0199");
+      expect(masked.text, raw).toContain("****");
+    }
+    expect(contactViolation("https://example.com/212-555-0199")).toBe("phone");
+    expect(redactContacts("https://t.me/nightowl").text).toBe("****");
+    expect(redactContacts("ping jane@gmail.com see https://www.reuters.com/markets/fed-holds").text).toBe(
+      "ping **** see https://www.reuters.com/markets/fed-holds",
+    );
   });
 });

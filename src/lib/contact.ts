@@ -248,13 +248,7 @@ function wechatSpans(text: string): ContactSpan[] {
 export function findContactSpans(text: string): ContactSpan[] {
   const source = foldContact(text);
   if (!source.trim()) return [];
-  return [
-    ...bloombergSpans(source),
-    ...telegramSpans(source),
-    ...emailSpans(source),
-    ...wechatSpans(source),
-    ...phoneSpans(source),
-  ];
+  return [...bloombergSpans(source), ...telegramSpans(source), ...emailSpans(source), ...wechatSpans(source), ...phoneSpans(source)];
 }
 
 /** Returns which kind of contact detail is present, or null when the text is ordinary chat. */
