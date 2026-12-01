@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { Check } from "lucide-react";
 import type { ChatAttachment, ModerationStamp, NewsLink } from "@/backend/types";
 import { FileCard } from "@/components/file-card";
+import { LinkedText } from "@/components/linked-text";
 import { NewsCard } from "@/components/news-card";
 import { Persona } from "@/components/persona";
 import type { MouseAvatar } from "@/lib/avatar";
@@ -134,7 +135,12 @@ export function ChatTranscript({
                     {message.kind === "blast" ? (
                       <span className="mx-1.5 text-[10px] font-medium tracking-[0.14em] text-primary uppercase">Blast</span>
                     ) : null}
-                    {message.body ? <span className="text-foreground"> {message.body}</span> : null}
+                    {message.body ? (
+                      <span className="text-foreground">
+                        {" "}
+                        <LinkedText text={message.body} />
+                      </span>
+                    ) : null}
                     {mine ? (
                       <span className="ml-1 inline-flex translate-y-px text-primary" title="Sent">
                         <Check className="size-3" aria-hidden />

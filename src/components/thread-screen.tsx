@@ -2,11 +2,7 @@ import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { Flame, Send } from "lucide-react";
 import type { ChatAttachment } from "@/backend/types";
-import { AttachButton, LinkButton, SharePreview } from "@/components/share-controls";
-import { NewsCard } from "@/components/news-card";
-import { contactViolation } from "@/lib/contact";
-import { NOTICE } from "@/moderation/notices";
-import { previewFromUrl } from "@/lib/news";
+import { AttachButton, SharePreview } from "@/components/share-controls";
 import { buildOutgoing } from "@/lib/outgoing";
 import { reviewForSend } from "@/lib/review-send";
 import { toast } from "sonner";
@@ -40,8 +36,6 @@ export function ThreadScreen({ threadId, backTo = "/msg" }: { threadId: string; 
   const now = useNow();
   const navigate = useNavigate();
   const [body, setBody] = useState("");
-  const [url, setUrl] = useState("");
-  const [linkOpen, setLinkOpen] = useState(false);
   const [attachment, setAttachment] = useState<ChatAttachment | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [burnOpen, setBurnOpen] = useState(false);
@@ -73,14 +67,10 @@ export function ThreadScreen({ threadId, backTo = "/msg" }: { threadId: string; 
   }
 
   const actorId = me.id;
-  const linkHeld = linkOpen && url.trim() && contactViolation(url) ? NOTICE.pii : null;
-  const linkPreview = linkOpen && url.trim() && !linkHeld ? previewFromUrl(url, body) : null;
 
   async function send() {
     const next = buildOutgoing({
       body,
-      url,
-      linkOpen,
       attachment: attachment ?? undefined,
       maxLength: 600,
       lengthError: "Keep the message under 600 characters.",
@@ -110,9 +100,7 @@ export function ThreadScreen({ threadId, backTo = "/msg" }: { threadId: string; 
       return;
     }
     setBody("");
-    setUrl("");
     setAttachment(null);
-    setLinkOpen(false);
     setError(null);
     setPin((value) => value + 1);
     const note = result.notice || reviewed.notice;
@@ -188,17 +176,7 @@ export function ThreadScreen({ threadId, backTo = "/msg" }: { threadId: string; 
           send();
         }}
       >
-        <SharePreview
-          linkOpen={linkOpen}
-          url={url}
-          onUrl={(value) => {
-            setUrl(value);
-            if (error) setError(null);
-          }}
-          attachment={attachment}
-          onClearAttachment={() => setAttachment(null)}
-          preview={linkPreview ? <NewsCard news={linkPreview} /> : null}
-        />
+        <SharePreview attachment={attachment} onClearAttachment={() => setAttachment(null)} />
         <div className="flex min-w-0 items-end gap-1.5">
           <AttachButton
             onPick={(file) => {
@@ -207,7 +185,6 @@ export function ThreadScreen({ threadId, backTo = "/msg" }: { threadId: string; 
             }}
             onError={setError}
           />
-          <LinkButton open={linkOpen} onToggle={() => setLinkOpen((open) => !open)} />
           <Textarea
             value={body}
             onChange={(event) => {
@@ -230,9 +207,9 @@ export function ThreadScreen({ threadId, backTo = "/msg" }: { threadId: string; 
             <Send />
           </Button>
         </div>
-        {error || linkHeld ? (
-          <p role="alert" className={`mt-1 px-1 text-sm leading-snug ${error ? "text-destructive" : "text-primary"}`}>
-            {error || linkHeld}
+        {error ? (
+          <p role="alert" className="mt-1 px-1 text-sm leading-snug text-destructive">
+            {error}
           </p>
         ) : null}
       </form>

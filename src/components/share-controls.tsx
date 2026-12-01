@@ -1,9 +1,8 @@
-import { useRef, type ReactNode } from "react";
-import { Link2, Paperclip, X } from "lucide-react";
+import { useRef } from "react";
+import { Paperclip, X } from "lucide-react";
 import type { ChatAttachment } from "@/backend/types";
 import { FileCard } from "@/components/file-card";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { ATTACHMENT_ACCEPT, readAttachment } from "@/lib/files";
 
 export function AttachButton({
@@ -46,62 +45,24 @@ export function AttachButton({
   );
 }
 
-export function LinkButton({ open, onToggle }: { open: boolean; onToggle: () => void }) {
-  return (
-    <Button
-      type="button"
-      variant={open ? "secondary" : "ghost"}
-      className="size-11 shrink-0 rounded-full"
-      aria-label={open ? "Close link" : "Share a link"}
-      aria-pressed={open}
-      onClick={onToggle}
-    >
-      <Link2 />
-    </Button>
-  );
-}
-
 export function SharePreview({
-  linkOpen,
-  url,
-  onUrl,
-  preview,
   attachment,
   onClearAttachment,
 }: {
-  linkOpen: boolean;
-  url: string;
-  onUrl: (value: string) => void;
-  preview: ReactNode;
   attachment: ChatAttachment | null;
   onClearAttachment: () => void;
 }) {
-  if (!linkOpen && !attachment) return null;
+  if (!attachment) return null;
   return (
-    <div className="mb-2 space-y-2 px-1">
-      {attachment ? (
-        <div className="flex items-start gap-2 rounded-xl border border-border bg-card/80 p-2">
-          <div className="min-w-0 flex-1">
-            <FileCard file={attachment} />
-          </div>
-          <Button type="button" variant="ghost" size="icon" aria-label="Remove attachment" onClick={onClearAttachment}>
-            <X />
-          </Button>
+    <div className="mb-2 px-1">
+      <div className="flex items-start gap-2 rounded-xl border border-border bg-card/80 p-2">
+        <div className="min-w-0 flex-1">
+          <FileCard file={attachment} />
         </div>
-      ) : null}
-      {linkOpen ? (
-        <>
-          <Input
-            value={url}
-            onChange={(event) => onUrl(event.target.value)}
-            placeholder="https://"
-            aria-label="Link to share"
-            inputMode="url"
-            className="h-11"
-          />
-          {preview}
-        </>
-      ) : null}
+        <Button type="button" variant="ghost" size="icon" aria-label="Remove attachment" onClick={onClearAttachment}>
+          <X />
+        </Button>
+      </div>
     </div>
   );
 }
