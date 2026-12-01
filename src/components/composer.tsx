@@ -3,14 +3,10 @@ import { Megaphone, Send } from "lucide-react";
 import { toast } from "sonner";
 import { backend } from "@/backend";
 import type { ChatAttachment } from "@/backend/types";
-import { NEWS_ITEMS } from "@/data/floor";
 import { useFloor } from "@/hooks/use-floor";
-import { contactViolation } from "@/lib/contact";
-import { NOTICE } from "@/moderation/notices";
-import { previewFromUrl } from "@/lib/news";
 import { buildOutgoing } from "@/lib/outgoing";
 import { reviewForSend } from "@/lib/review-send";
-import { AttachButton, LinkButton, SharePreview } from "@/components/share-controls";
+import { AttachButton, SharePreview } from "@/components/share-controls";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
@@ -22,7 +18,6 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
-import { NewsCard } from "@/components/news-card";
 
 export function Composer({
   roomId,
@@ -34,22 +29,15 @@ export function Composer({
   onSent?: () => void;
 }) {
   const { friendIds, usersById } = useFloor();
-  const [mode, setMode] = useState<"take" | "link">("take");
   const [body, setBody] = useState("");
-  const [url, setUrl] = useState("");
   const [attachment, setAttachment] = useState<ChatAttachment | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [blastOpen, setBlastOpen] = useState(false);
   const [selected, setSelected] = useState<string[]>([]);
 
-  const linkHeld = mode === "link" && url.trim() && contactViolation(url) ? NOTICE.pii : null;
-  const linkPreview = mode === "link" && url.trim() && !linkHeld ? previewFromUrl(url, body) : null;
-
   function draft() {
     return buildOutgoing({
       body,
-      url,
-      linkOpen: mode === "link",
       attachment: attachment ?? undefined,
       maxLength: 280,
       lengthError: "Keep it to 280 characters. This floor is fast.",
@@ -87,10 +75,8 @@ export function Composer({
       return;
     }
     setBody("");
-    setUrl("");
     setAttachment(null);
     setError(null);
-    setMode("take");
     setBlastOpen(false);
     onSent?.();
     const note = result.notice || reviewed.notice;
@@ -102,30 +88,7 @@ export function Composer({
 
   return (
     <div className="sticky bottom-0 z-20 min-w-0 shrink-0 border-t bg-background/95 px-2 py-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] backdrop-blur">
-      <SharePreview
-        linkOpen={mode === "link"}
-        url={url}
-        onUrl={setUrl}
-        attachment={attachment}
-        onClearAttachment={() => setAttachment(null)}
-        preview={
-          <>
-            <div className="flex gap-1.5 overflow-x-auto">
-              {NEWS_ITEMS.slice(0, 4).map((item) => (
-                <button
-                  key={item.url}
-                  type="button"
-                  onClick={() => setUrl(item.url)}
-                  className="shrink-0 rounded-full border border-border px-2.5 py-1 text-[11px] text-muted-foreground hover:text-foreground"
-                >
-                  {item.source}
-                </button>
-              ))}
-            </div>
-            {linkPreview ? <NewsCard news={linkPreview} /> : null}
-          </>
-        }
-      />
+      <SharePreview attachment={attachment} onClearAttachment={() => setAttachment(null)} />
       <div className="flex min-w-0 items-end gap-1.5">
         <AttachButton
           onPick={(file) => {
@@ -134,7 +97,6 @@ export function Composer({
           }}
           onError={setError}
         />
-        <LinkButton open={mode === "link"} onToggle={() => setMode((current) => (current === "link" ? "take" : "link"))} />
         <Textarea
           value={body}
           onChange={(event) => {
@@ -175,11 +137,11 @@ export function Composer({
           <Send />
         </Button>
       </div>
-      {error || linkHeld || body.trim().length > 200 ? (
+      {error || body.trim().length > 200 ? (
         <div className="mt-1 flex items-center justify-between gap-3 px-1">
-          {error || linkHeld ? (
-            <p role="alert" className={`min-w-0 flex-1 text-sm leading-snug ${error ? "text-destructive" : "text-primary"}`}>
-              {error || linkHeld}
+          {error ? (
+            <p role="alert" className="min-w-0 flex-1 text-sm leading-snug text-destructive">
+              {error}
             </p>
           ) : (
             <span />
