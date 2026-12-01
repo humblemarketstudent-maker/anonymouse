@@ -20,6 +20,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { useFloor } from "@/hooks/use-floor";
 import { profileDraftStatus } from "@/lib/profile";
+import { visibleSignInEmail } from "@/lib/you-email";
 
 export function MeScreen() {
   const { me, session, users, blockedUsers, topHashtags } = useFloor();
@@ -70,6 +71,9 @@ export function MeScreen() {
         <p className="mt-4 text-sm leading-relaxed text-muted-foreground">
           Signed in with an email on this device. The address stays here and is never placed on your profile, in a room, or in a message.
         </p>
+        <div className="mt-4">
+          <SignInEmailField contact={backend.ownContact()} />
+        </div>
         <AvatarEditor avatar={profile.avatar} alias={profile.alias} />
 
         <form onSubmit={save} className="mt-8 space-y-4">
@@ -199,6 +203,39 @@ export function MeScreen() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+    </div>
+  );
+}
+
+/** Locked sign-in address. Hidden when this device has no usable email. */
+function SignInEmailField({ contact }: { contact: string | null | undefined }) {
+  const email = visibleSignInEmail(contact);
+  if (!email) return null;
+  return (
+    <div className="space-y-2">
+      <div className="flex items-baseline justify-between gap-3">
+        <Label htmlFor="sign-in-email">Email</Label>
+        <span className="text-[11px] font-medium uppercase tracking-[0.16em] text-primary">On this device</span>
+      </div>
+      <Input
+        id="sign-in-email"
+        type="email"
+        value={email}
+        readOnly
+        disabled
+        aria-readonly="true"
+        aria-disabled="true"
+        aria-describedby="sign-in-email-note"
+        autoCapitalize="off"
+        autoCorrect="off"
+        spellCheck={false}
+        autoComplete="off"
+        tabIndex={-1}
+        className="h-10 text-foreground disabled:cursor-not-allowed disabled:text-foreground disabled:opacity-100 dark:disabled:bg-input/50"
+      />
+      <p id="sign-in-email-note" className="text-xs leading-relaxed text-muted-foreground">
+        Signs you in on this device. This address can't be changed.
+      </p>
     </div>
   );
 }

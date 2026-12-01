@@ -1248,6 +1248,11 @@ export function createLocalBackend(options: LocalOptions = {}): LocalBackend {
       }
       return snapshot;
     },
+    ownContact() {
+      const contact = sessionAccount()?.contact;
+      if (typeof contact !== "string") return null;
+      return normalizeEmail(contact);
+    },
     async requestOtp(input) {
       const contact = normalizeEmail(input.contact);
       if (!contact) return { ok: false, error: emailSignInError(input.contact) };
