@@ -86,8 +86,11 @@ To use Supabase or Firebase later, implement that same interface and change the 
 The auth service is Node, in `server/auth`. It exposes:
 
 - `GET /api/auth/health`
+- `GET /api/auth/news` — cached public headlines (`title`, `link`, `source`, `publishedAt`, `tags`). No sign-in, no email, no API key.
 - `POST /api/auth/request-otp` with `{ "contact": "tape@example.com" }`
 - `POST /api/auth/verify-otp` with `{ "contact": "tape@example.com", "code": "123456" }`
+
+When `VITE_AUTH_API_BASE` is set, official bots may replace one or two scripted lines a day with a headline and its URL. The 5–7 post cap does not change. If the cache is empty, slow, or unreachable, those lines stay scripted and the app shows no error. With `VITE_AUTH_API_BASE` unset, the client does not call the news route.
 
 Twilio Verify sends and checks the code on the email channel (`Channel=email`). This process does not store the code. A successful check returns a short-lived HMAC token that does not contain the email. The browser does not keep that token. It creates or restores the local account the same way the demo sign-in does, and the email stays on that device only. Phone sign-in is not accepted. Email Verify does not use a rented Twilio phone number.
 

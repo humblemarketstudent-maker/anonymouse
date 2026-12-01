@@ -5,10 +5,35 @@ import { FileCard } from "@/components/file-card";
 import { LinkedText } from "@/components/linked-text";
 import { NewsCard } from "@/components/news-card";
 import { Persona } from "@/components/persona";
+import { isOfficialBotId } from "@/data/official-bots";
 import type { MouseAvatar } from "@/lib/avatar";
+import { sanitizeNewsUrl } from "@/lib/news-url";
 import { buildTranscript } from "@/lib/transcript";
 import { formatScriptDay, formatScriptTime } from "@/lib/time";
 import { cn } from "@/lib/utils";
+
+/** User text goes through LinkedText. A feed URL on a bot post is linked as stored. */
+function LineText({ body, trustedUrl }: { body: string; trustedUrl?: string }) {
+  const href = trustedUrl ? sanitizeNewsUrl(trustedUrl) : null;
+  const at = trustedUrl && href ? body.lastIndexOf(trustedUrl) : -1;
+  if (!trustedUrl || !href || at < 0) return <LinkedText text={body} />;
+  const before = body.slice(0, at);
+  const after = body.slice(at + trustedUrl.length);
+  return (
+    <>
+      {before ? <LinkedText text={before} /> : null}
+      <a
+        href={href}
+        target="_blank"
+        rel="noopener noreferrer nofollow"
+        className="break-all text-primary underline-offset-2 hover:underline"
+      >
+        {trustedUrl}
+      </a>
+      {after ? <LinkedText text={after} /> : null}
+    </>
+  );
+}
 
 export interface ChatBubble {
   id: string;
@@ -138,7 +163,10 @@ export function ChatTranscript({
                     {message.body ? (
                       <span className="text-foreground">
                         {" "}
-                        <LinkedText text={message.body} />
+                        <LineText
+                          body={message.body}
+                          trustedUrl={isOfficialBotId(message.senderId) ? message.news?.url : undefined}
+                        />
                       </span>
                     ) : null}
                     {mine ? (
@@ -152,7 +180,13 @@ export function ChatTranscript({
                     <p className="text-[11px] text-primary">Personal details were masked.</p>
                   ) : null}
                   {message.attachment ? <FileCard file={message.attachment} /> : null}
-                  {message.news ? <NewsCard news={message.news} className="mt-1 max-w-md bg-background/40 p-2" /> : null}
+                  {message.news ? (
+                    <NewsCard
+                      news={message.news}
+                      trusted={isOfficialBotId(message.senderId)}
+                      className="mt-1 max-w-md bg-background/40 p-2"
+                    />
+                  ) : null}
                 </div>
               </div>
             );

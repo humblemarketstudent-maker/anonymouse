@@ -63,6 +63,17 @@ describe("PII masking", () => {
       expect(result.parts.body, line).toBe(line);
     }
   });
+
+  it("masks a digit-run URL in a user message", () => {
+    const hidden = "https://x.co/85291234567";
+    const result = evaluate({ parts: { body: `reach me at ${hidden}` }, channelId: "room_desk", actorId: "hum_test" });
+    expect(result.action).toBe("redact");
+    expect(result.pii_redacted).toBe(true);
+    expect(result.redacted_types).toContain("phone");
+    expect(result.parts.body).not.toContain("85291234567");
+    expect(result.parts.body).toContain("****");
+    expect(result.parts.url).toBeUndefined();
+  });
 });
 
 describe("confidential leaks", () => {
