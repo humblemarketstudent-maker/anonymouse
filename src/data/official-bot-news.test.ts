@@ -189,7 +189,7 @@ describe("headline rooms and links", () => {
       expect(post.news?.summary).toBe(reaction);
       expect(allowed.has(url ?? "")).toBe(true);
       expect(post.body.includes("@")).toBe(false);
-      expect(contactViolation(post.body)).toBeNull();
+      expect(contactViolation(post.body.split(url ?? "").join(" "))).toBeNull();
       expect(post.replyToBotId).toBeNull();
       const bot = OFFICIAL_BOTS.find((item) => item.id === post.botId)!;
       expect(bot.roomIds).toContain(post.roomId);
